@@ -1,0 +1,214 @@
+---
+/* lab · 造物 B：抽屉行（第二版）。
+   还是一行一件，点一下那一行就地拉开：拉开的那一块是站里的磨砂玻璃（data-glass），从行底下凝出来；
+   立方体从页头飞进玻璃里的空位，身后带着它的光（halo.ts 的 projects：一道竖的、一道横的，交在它身上），
+   光从玻璃里往上下漏到相邻的行上。玻璃里：简介放大做开头、正文开头几句淡一点跟在后面、底下一行链接和「进入」。
+   拉开时行里右边那句简介让位（玻璃里已经有了），不说两遍。再点一下或点别的行就收回去。
+   进场：每行前面先跑过一根发丝线，行跟着从左右交替滑进来。 */
+import Base from '../../layouts/Base.astro';
+import LabBar from '../../components/LabBar.astro';
+import ListHead from '../../components/ListHead.astro';
+import { entriesOf } from '../../lib/entries';
+import { plain, dot, strip } from '../../lib/text';
+
+const list = await entriesOf('projects');
+const excerpt = (md = '') => {
+  const t = strip(md)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^[-=]+$/.test(l))
+    .join(' ');
+  return t.length > 150 ? t.slice(0, 150) + '……' : t;
+};
+---
+
+<Base title="造物 · 抽屉行" place="list" sec="projects">
+  <LabBar note="点一行拉开，再点收回" />
+  <section class="list dr">
+    <ListHead k="projects" n={list.length} />
+    <ol class="dr-rows">
+      {
+        list.map((e, i) => {
+          const own = e.data.title;
+          const flat = e.data.plainTitle ?? plain(own);
+          const ex = excerpt(e.body);
+          return (
+            <li class="dr-row" style={`--i:${i};--side:${i % 2 ? 1 : -1}`}>
+              <i class="dr-hair" aria-hidden="true" />
+              <button type="button" class="dr-head" aria-expanded="false">
+                <span class="dr-lead mono">
+                  <time datetime={e.data.date.toISOString()}>{dot(e.data.date)}</time>
+                  <span class="st">{plain(e.data.status)}</span>
+                </span>
+                <span class="dr-t">
+                  <span class="dr-flat">{flat}</span>
+                  {own !== flat && (
+                    <span class="dr-own" aria-hidden="true">
+                      {own}
+                    </span>
+                  )}
+                </span>
+                {e.data.description && <span class="dr-d">{plain(e.data.description)}</span>}
+                <span class="dr-mark" aria-hidden="true" />
+              </button>
+              <div class="dr-drawer">
+                <div class="dr-in">
+                  <span class="dr-glass" data-glass data-glass-fill="0.4" aria-hidden="true" />
+                  <div class="dr-panel">
+                    <span class="dr-slot" aria-hidden="true">
+                      <i />
+                    </span>
+                    <div class="dr-body">
+                      {e.data.description && <p class="dr-lede">{plain(e.data.description)}</p>}
+                      {ex && <p class="dr-ex">{ex}</p>}
+                      <div class="dr-foot">
+                        {e.data.links.length > 0 && (
+                          <div class="dr-links">
+                            {e.data.links.map((l) => (
+                              <a href={l.href} target="_blank" rel="noopener" class="mono">
+                                {l.label} ↗
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                        <a class="dr-go" href={`/projects/${e.id}/`}>
+                          进入 <span>→</span>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })
+      }
+    </ol>
+  </section>
+</Base>
+
+<style>
+  .dr-rows { list-style: none; margin: 0 auto; padding: 0; max-width: 1180px; }
+  .dr-row { position: relative; }
+  /* 进场：先跑一根发丝线，行再从同一侧滑进来 */
+  .dr-hair { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--hair); transform-origin: calc(50% - var(--side) * 50%) 50%; animation: dr-hair 0.9s cubic-bezier(0.6, 0, 0.2, 1) calc(0.1s + var(--i) * 0.08s) both; }
+  .dr-row:last-child::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--hair); }
+  @keyframes dr-hair { from { transform: scaleX(0); } }
+  .dr-head, .dr-drawer { animation: dr-slide 1s cubic-bezier(0.16, 1, 0.3, 1) calc(0.35s + var(--i) * 0.08s) both; }
+  @keyframes dr-slide { from { opacity: 0; translate: calc(var(--side) * 90px) 0; filter: blur(4px); } }
+
+  .dr-head { display: grid; width: 100%; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 340px) 40px; column-gap: 24px; align-items: center; padding: 28px 0; text-align: left; transition: opacity 0.5s; }
+  .dr-lead { display: flex; flex-direction: column; gap: 6px; font-size: 10px; color: var(--ink-3); }
+  .dr-lead .st { color: var(--ink-2); }
+  .dr-lead .st::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 7px; transform: rotate(45deg) translateY(-1px); border: 1px solid currentColor; transition: background 0.4s, border-color 0.4s; }
+  .dr-row.open .dr-lead .st::before { background: var(--amber); border-color: var(--amber); }
+  .dr-t { display: grid; font-size: clamp(28px, 3vw, 44px); line-height: 1.25; letter-spacing: 0.03em; transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .dr-flat, .dr-own { grid-area: 1 / 1; transition: opacity 0.6s, filter 0.6s, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .dr-own { opacity: 0; filter: blur(6px); transform: translateY(4px); }
+  .dr-row:is(:hover, .open) .dr-own { opacity: 1; filter: none; transform: none; }
+  .dr-row:is(:hover, .open) .dr-flat:has(+ .dr-own) { opacity: 0; filter: blur(6px); transform: translateY(-4px); }
+  .dr-d { font-size: 14px; line-height: 1.8; color: var(--ink-3); transition: color 0.4s, opacity 0.5s, filter 0.5s; }
+  .dr-row:hover .dr-d { color: var(--ink-2); }
+  .dr-row:not(.open):hover .dr-t { transform: translateX(6px); }
+  /* 拉开时右边那句让位：玻璃里已经有了 */
+  .dr-row.open .dr-d { opacity: 0; filter: blur(4px); }
+  /* 右边一枚空心小菱形；拉开时转成实心、放大一点 */
+  .dr-mark { justify-self: end; width: 8px; height: 8px; margin-right: 4px; border: 1.5px solid var(--ink-3); transform: rotate(45deg); transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1), background 0.4s, border-color 0.4s; }
+  .dr-row:hover .dr-mark { border-color: var(--ink-2); }
+  .dr-row.open .dr-mark { background: var(--ink-2); border-color: var(--ink-2); transform: rotate(225deg) scale(1.25); }
+  .dr-rows:has(.open) .dr-row:not(.open) .dr-head { opacity: 0.4; }
+  .dr-rows:has(.open) .dr-row:not(.open):hover .dr-head { opacity: 0.8; }
+
+  /* 抽屉：高度 0fr → 1fr；玻璃铺在裁切的那一层里，跟着高度长出来 */
+  .dr-drawer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .dr-row.open .dr-drawer { grid-template-rows: 1fr; }
+  .dr-in { position: relative; min-height: 0; overflow: hidden; margin: 0 -28px; }
+  .dr-glass { position: absolute; inset: 0 0 26px; opacity: 0; pointer-events: none; transition: opacity 0.5s; }
+  .dr-row.open .dr-glass { opacity: 0.85; transition: opacity 0.7s 0.05s; }
+  .dr-panel {
+    display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 24px; align-items: center; /* 跟行里的列对齐：立方体在日期那一栏，正文从标题的左缘起 */
+    margin-bottom: 26px; padding: 34px 28px 38px; min-height: 230px;
+  }
+  .dr-slot { grid-column: 1; display: grid; place-items: center; width: 150px; height: 170px; }
+  .dr-slot i { display: block; width: 140px; height: 140px; }
+  /* 内容：一层一层凝出来 */
+  .dr-body { grid-column: 2; display: flex; flex-direction: column; gap: 16px; max-width: 46em; }
+  .dr-body > * { opacity: 0; filter: blur(6px); translate: 0 8px; transition: opacity 0.4s, filter 0.4s, translate 0.4s; }
+  .dr-row.open .dr-body > * { opacity: 1; filter: none; translate: 0 0; transition: opacity 0.8s, filter 0.8s, translate 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .dr-row.open .dr-body > :nth-child(1) { transition-delay: 0.25s; }
+  .dr-row.open .dr-body > :nth-child(2) { transition-delay: 0.36s; }
+  .dr-row.open .dr-body > :nth-child(3) { transition-delay: 0.47s; }
+  .dr-lede { margin: 0; font-size: 21px; line-height: 1.7; letter-spacing: 0.04em; color: var(--ink); }
+  .dr-ex { margin: 0; font-size: 14.5px; line-height: 1.95; color: var(--ink-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .dr-foot { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px 28px; margin-top: 6px; }
+  .dr-links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  .dr-links a { font-size: 10.5px; color: var(--ink-3); text-transform: none; letter-spacing: 0.06em; border-bottom: 1px solid var(--hair); padding-bottom: 2px; transition: color 0.2s, border-color 0.2s; }
+  .dr-links a:hover { color: var(--ink); border-color: var(--ink-3); }
+  .dr-go { margin-left: auto; font-size: 15px; letter-spacing: 0.3em; white-space: nowrap; padding: 6px 0; border-bottom: 1.5px solid var(--ink-3); }
+  .dr-go span { display: inline-block; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .dr-go:hover span { transform: translateX(6px); }
+  .dr-lead, .dr-t, .dr-d { text-shadow: 0 0 14px color-mix(in srgb, var(--rm-bg) 84%, transparent), 0 0 4px color-mix(in srgb, var(--rm-bg) 64%, transparent); }
+
+  @media (max-width: 760px) {
+    .dr-head { grid-template-columns: minmax(0, 1fr) 20px; row-gap: 8px; padding: 22px 0; }
+    .dr-lead { grid-column: 1; flex-direction: row; gap: 14px; }
+    .dr-t, .dr-d { grid-column: 1; }
+    .dr-mark { grid-column: 2; grid-row: 1 / span 3; }
+    .dr-row.open .dr-d { display: none; }
+    .dr-in { margin: 0 -10px; }
+    .dr-panel { grid-template-columns: 1fr; padding: 18px 18px 26px; }
+    .dr-slot { grid-column: 1; width: 100%; height: 130px; }
+    .dr-slot i { width: 110px; height: 110px; }
+    .dr-body { grid-column: 1; }
+    .dr-lede { font-size: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dr-drawer, .dr-body > *, .dr-glass { transition: none !important; }
+  }
+</style>
+
+<script>
+  let ac: AbortController | null = null;
+  function init() {
+    const root = document.querySelector<HTMLElement>('.dr');
+    if (!root) return;
+    ac?.abort();
+    ac = new AbortController();
+    const emb = root.querySelector<HTMLElement>('.lh .x--emb')!;
+    const rows = [...root.querySelectorAll<HTMLElement>('.dr-row')];
+    // 立方体的锚点：拉开的那一行的空位；都收着就回页头
+    const home = () => {
+      root.querySelectorAll<HTMLElement>('.dr-slot i[data-x]').forEach((el) => (delete el.dataset.x, delete el.dataset.halo));
+      emb.dataset.x = 'projects';
+    };
+    rows.forEach((row) => {
+      const btn = row.querySelector<HTMLButtonElement>('.dr-head')!;
+      btn.addEventListener(
+        'click',
+        () => {
+          const open = !row.classList.contains('open');
+          rows.forEach((r) => {
+            r.classList.remove('open');
+            r.querySelector('.dr-head')!.setAttribute('aria-expanded', 'false');
+          });
+          home();
+          if (!open) return;
+          row.classList.add('open');
+          btn.setAttribute('aria-expanded', 'true');
+          delete emb.dataset.x;
+          const slot = row.querySelector<HTMLElement>('.dr-slot i')!;
+          slot.dataset.x = 'projects';
+          slot.dataset.halo = 'projects';
+          // 拉开以后把这一行挪到视野里
+          setTimeout(() => {
+            const r = row.getBoundingClientRect();
+            if (r.bottom > innerHeight - 40 || r.top < 80) scrollBy({ top: r.top - 120, behavior: 'smooth' });
+          }, 380);
+        },
+        { signal: ac!.signal },
+      );
+    });
+  }
+  document.addEventListener('astro:page-load', init);
+  document.addEventListener('astro:before-swap', () => ac?.abort());
+</script>

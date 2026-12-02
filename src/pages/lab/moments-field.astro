@@ -1,0 +1,266 @@
+---
+/* lab · 闪念 A：无界散页场。
+   整页是一块可以拖的平面：条目散在不同的深度（近的大而清楚，远的小而虚），拖动 / 滚轮挪视角，
+   各层因为远近不同自然错开；鼠标的位置让整片平面微微侧过来。悬停的那条被拉到最近一层，其余退后。
+   进场：条目从深处朝镜头漂过来，各自落到自己的位置，有快有慢。地面跟着视角挪（body 的 data-pan-x/y）。 */
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import LabBar from '../../components/LabBar.astro';
+import Tags from '../../components/Tags.astro';
+import { SECS, ORDER, entriesOf } from '../../lib/entries';
+import { plain, firstLine, dot, pad } from '../../lib/text';
+import { fill } from '../../lib/lab';
+
+const real = await entriesOf('moments');
+const list = fill(real, 13);
+const imgsOf = (e: (typeof real)[number]) => e.data.images.map((im) => ('src' in im && 'alt' in im ? im : { src: im, alt: '' }));
+// 摆位：手摆的一片，中间密、往外疏；深度按一张表轮（负 = 远）
+const Z = [40, -260, -80, -480, 80, -180, -620, -40, -360, 120, -540, -140, -300];
+const P = [[-80, -40], [400, -230], [-540, 200], [640, 210], [-330, -340], [130, 340], [-920, -160], [980, -280], [-780, 440], [820, 540], [-90, -660], [380, -600], [-1140, 260]];
+const place = (i: number) => ({ x: P[i % P.length][0] * (1 + Math.floor(i / P.length) * 0.6), y: P[i % P.length][1] });
+const items = list.map(({ e, fill: f, i }) => ({ e, f, i, imgs: imgsOf(e), first: firstLine(e.body), z: Z[i % Z.length], ...place(i) }));
+---
+
+<Base title="闪念 · 散页场" place="list" sec="moments">
+  <LabBar note={real.length < 13 ? `只有 ${real.length} 条，其余是重复填充` : undefined} />
+  <section class="fd">
+    <header class="fd-head">
+      <i class="fd-x" data-x="moments" aria-hidden="true"></i>
+      <div>
+        <h1>闪念</h1>
+        <p class="mono">{SECS.moments.en} · {pad(real.length)}</p>
+      </div>
+      <nav class="fd-sibs">
+        {ORDER.filter((x) => x !== 'moments').map((x) => <a href={`/${x}/`}>{SECS[x].t}</a>)}
+      </nav>
+    </header>
+    <div class="fd-cam">
+      {
+        items.map(({ e, f, i, imgs, first, z, x, y }) => {
+          const title = plain(e.data.title) || first;
+          const k = Math.hypot(x, y) / 220;
+          const style = `--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--z:${z}px;--k:${k.toFixed(2)};--blur:${(Math.abs(z) / 150).toFixed(2)}px`;
+          return imgs.length > 0 ? (
+            <a class="fd-it fd-it--img" data-tone href={`/moments/${e.id}/`} style={style} data-fill={f || undefined}>
+              <span class="fd-card">
+                <span class={`fd-pics n${Math.min(imgs.length, 4)}`}>
+                  {imgs.slice(0, 4).map((im, k) => (
+                    <Image src={im.src} alt={im.alt} width={k ? 300 : 680} loading="eager" draggable="false" />
+                  ))}
+                </span>
+                <span class="fd-cap">
+                  <span class="fd-t">{title}</span>
+                  <span class="fd-meta mono">
+                    {dot(e.data.date)}
+                    {imgs.length > 1 && <span> · {imgs.length} 张</span>}
+                  </span>
+                </span>
+                <Tags tags={e.data.tags} />
+              </span>
+            </a>
+          ) : (
+            <a class="fd-it fd-it--txt" href={`/moments/${e.id}/`} style={style} data-fill={f || undefined}>
+              <span class="fd-card">
+                <i class="fd-mark" aria-hidden="true" />
+                <span class="fd-t">{title}</span>
+                {e.data.title && first && <span class="fd-d">{first.slice(0, 40)}</span>}
+                <span class="fd-meta mono">{dot(e.data.date)}</span>
+              </span>
+            </a>
+          );
+        })
+      }
+    </div>
+    <div class="fd-map" aria-hidden="true">
+      {items.map(({ x, y, z }) => <i style={`--x:${x.toFixed(0)};--y:${y.toFixed(0)};--o:${(1 + z / 800).toFixed(2)}`} />)}
+      <b class="fd-view"></b>
+    </div>
+    <p class="fd-hint mono" aria-hidden="true">拖动 / 滚轮 挪视角 · 双击回到中间</p>
+  </section>
+</Base>
+
+<style>
+  @property --e { syntax: '<length>'; inherits: false; initial-value: 0px; }
+  @property --lift { syntax: '<length>'; inherits: false; initial-value: 0px; }
+  .fd { position: relative; height: 100vh; overflow: hidden; perspective: 1100px; cursor: grab; touch-action: none; }
+  .fd.drag { cursor: grabbing; }
+  .fd-head { position: absolute; z-index: 5; left: 30px; top: 66px; display: flex; align-items: center; gap: 14px; pointer-events: none; }
+  .fd-head > * { pointer-events: auto; }
+  .fd-x { width: 72px; height: 72px; }
+  .fd-head h1 { margin: 0; font-weight: 500; font-size: 28px; letter-spacing: 0.3em; line-height: 1.2; }
+  .fd-head p { margin: 2px 0 0; font-size: 10px; color: var(--ink-3); }
+  .fd-sibs { display: flex; gap: 14px; margin-left: 18px; font-size: 13px; letter-spacing: 0.14em; color: var(--ink-3); }
+  .fd-sibs a:hover { color: var(--ink); }
+
+  .fd-cam { position: absolute; left: 50%; top: 52%; transform-style: preserve-3d; will-change: transform; }
+  .fd-it {
+    --e: -2600px;
+    position: absolute; left: 0; top: 0; display: block;
+    transform: translate3d(var(--x), var(--y), calc(var(--z) + var(--e) + var(--lift))) translate(-50%, -50%);
+    opacity: 0;
+    transition: --e calc(1.3s + var(--k) * 0.18s) cubic-bezier(0.16, 1, 0.3, 1) calc(var(--k) * 0.11s), opacity 0.9s calc(var(--k) * 0.11s), --lift 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .fd.on .fd-it { --e: 0px; opacity: 1; }
+  .fd-card { display: block; filter: blur(var(--blur)); transition: filter 0.6s, opacity 0.6s; }
+  .fd-it:hover { --lift: 220px; z-index: 2; }
+  .fd-it:hover .fd-card { filter: none; }
+  .fd:has(.fd-it:hover) .fd-it:not(:hover) .fd-card { opacity: 0.35; filter: blur(calc(var(--blur) + 2px)); }
+  .fd.drag .fd-it { pointer-events: none; }
+
+  .fd-it--img { width: 380px; }
+  .fd-it--img:nth-child(3n) { width: 300px; }
+  .fd-it--img:nth-child(4n + 1) { width: 440px; }
+  .fd-pics { display: flex; gap: 3px; height: 300px; }
+  .fd-pics img { display: block; height: 100%; min-width: 0; object-fit: cover; filter: saturate(0.78) brightness(0.92); user-select: none; -webkit-user-drag: none; transition: flex 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), filter 0.6s; }
+  .fd-pics img:first-child { flex: 1 1 0; }
+  .fd-pics img:not(:first-child) { flex: 0 0 10%; }
+  .fd-it:hover .fd-pics img { filter: none; }
+  .fd-it:hover .fd-pics img:not(:first-child) { flex-basis: 16%; }
+  .fd-pics.n1 { height: auto; }
+  .fd-pics.n1 img { width: 100%; height: auto; aspect-ratio: 4 / 5; }
+  .fd-cap { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+  .fd-t { font-size: 17px; letter-spacing: 0.06em; }
+  .fd-meta { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+  .fd-cap + .tags { margin-top: 8px; }
+
+  .fd-it--txt .fd-card { position: relative; writing-mode: vertical-rl; display: flex; gap: 14px; align-items: flex-start; padding: 8px 26px 8px 0; }
+  .fd-it--txt .fd-t { font-size: 30px; letter-spacing: 0.32em; line-height: 1.3; }
+  .fd-it--txt .fd-d { font-size: 14px; letter-spacing: 0.26em; line-height: 1.6; color: var(--ink-3); max-height: 20em; }
+  .fd-it--txt .fd-meta { letter-spacing: 0.2em; }
+  .fd-mark { position: absolute; right: 0; top: 12px; bottom: 0; width: 9px; }
+  .fd-mark::before { content: ""; position: absolute; left: 1px; top: 0; width: 7px; height: 7px; border: 1px solid var(--ink-2); transform: rotate(45deg); transition: background 0.4s; }
+  .fd-mark::after { content: ""; position: absolute; left: 4px; top: 16px; bottom: 0; width: 1px; background: linear-gradient(var(--ink-2), transparent); }
+  .fd-it--txt:hover .fd-mark::before { background: var(--ink); }
+  .fd-it[data-fill] .fd-meta::after { content: " · 重复"; color: var(--ink-faint); }
+  .fd-t, .fd-meta, .fd-d { text-shadow: 0 0 14px color-mix(in srgb, var(--rm-bg) 84%, transparent), 0 0 4px color-mix(in srgb, var(--rm-bg) 64%, transparent); }
+
+  /* 小地图：右上，标签条下面 */
+  .fd-map { position: absolute; right: 30px; top: 92px; width: 150px; height: 100px; border: 1px solid var(--hair); opacity: 0; transition: opacity 1s 1.2s; }
+  .fd.on .fd-map { opacity: 1; }
+  .fd-map i { position: absolute; left: calc(50% + var(--x) * 0.04px); top: calc(50% + var(--y) * 0.04px); width: 3px; height: 3px; margin: -1.5px; background: var(--ink-2); opacity: var(--o); transform: rotate(45deg); }
+  .fd-view { position: absolute; left: 50%; top: 50%; border: 1px solid var(--amber); }
+  .fd-hint { position: absolute; left: 50%; bottom: 30px; translate: -50% 0; margin: 0; font-size: 9.5px; color: var(--ink-faint); text-transform: none; letter-spacing: 0.12em; pointer-events: none; }
+</style>
+
+<script>
+  import { whenBooted } from '../../scripts/booted';
+  let ac: AbortController | null = null;
+  function init() {
+    const root = document.querySelector<HTMLElement>('.fd');
+    if (!root) return;
+    ac?.abort();
+    ac = new AbortController();
+    const sig = { signal: ac.signal };
+    const cam = root.querySelector<HTMLElement>('.fd-cam')!;
+    const view = root.querySelector<HTMLElement>('.fd-view')!;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const its = [...root.querySelectorAll<HTMLElement>('.fd-it')];
+    const pts = its.map((el) => [parseFloat(el.style.getPropertyValue('--x')), parseFloat(el.style.getPropertyValue('--y'))]);
+    const bx = [Math.min(...pts.map((p) => p[0])) - 200, Math.max(...pts.map((p) => p[0])) + 200];
+    const by = [Math.min(...pts.map((p) => p[1])) - 200, Math.max(...pts.map((p) => p[1])) + 200];
+    let booted = false;
+    whenBooted(() => requestAnimationFrame(() => ((booted = true), root.classList.add('on'))));
+
+    // 视角：位置 + 速度（松手后带惯性滑一段）；进场时镜头从稍远处推近
+    let cx = 0,
+      cy = 0,
+      vx = 0,
+      vy = 0,
+      tx = 0,
+      ty = 0,
+      mx = 0.5,
+      my = 0.5,
+      dolly = reduced ? 0 : -500;
+    let drag: { x: number; y: number; moved: number } | null = null;
+    const clampCam = () => {
+      cx = Math.max(bx[0], Math.min(bx[1], cx));
+      cy = Math.max(by[0], Math.min(by[1], cy));
+    };
+    root.addEventListener(
+      'pointerdown',
+      (e) => {
+        if ((e.target as Element).closest('.fd-head, .fd-sibs')) return;
+        drag = { x: e.clientX, y: e.clientY, moved: 0 };
+        vx = vy = 0;
+      },
+      sig,
+    );
+    addEventListener(
+      'pointermove',
+      (e) => {
+        mx = e.clientX / innerWidth;
+        my = e.clientY / innerHeight;
+        if (!drag) return;
+        const dx = e.clientX - drag.x,
+          dy = e.clientY - drag.y;
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+        drag.moved += Math.abs(dx) + Math.abs(dy);
+        if (drag.moved > 6) root.classList.add('drag');
+        cx -= dx;
+        cy -= dy;
+        vx = -dx * 30;
+        vy = -dy * 30;
+        clampCam();
+      },
+      sig,
+    );
+    addEventListener(
+      'pointerup',
+      () => {
+        if (!drag) return;
+        const moved = drag.moved;
+        drag = null;
+        // 拖过就吞掉这一下的点击
+        if (moved > 6) addEventListener('click', (e) => (e.preventDefault(), e.stopPropagation()), { capture: true, once: true });
+        requestAnimationFrame(() => root.classList.remove('drag'));
+      },
+      sig,
+    );
+    root.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        vx += (e.shiftKey ? e.deltaY : e.deltaX) * 9;
+        vy += (e.shiftKey ? 0 : e.deltaY) * 9;
+      },
+      { passive: false, ...sig },
+    );
+    root.addEventListener('dblclick', () => ((vx = vy = 0), (tx = 1)), sig);
+
+    let prev = performance.now();
+    const frame = (now: number) => {
+      if (!root.isConnected) return;
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+      if (!drag) {
+        cx += vx * dt;
+        cy += vy * dt;
+        vx *= Math.exp(-dt * 4.5);
+        vy *= Math.exp(-dt * 4.5);
+        if (tx) {
+          cx += (0 - cx) * (1 - Math.exp(-dt * 5));
+          cy += (0 - cy) * (1 - Math.exp(-dt * 5));
+          if (Math.hypot(cx, cy) < 1) tx = 0;
+        }
+        clampCam();
+      }
+      if (booted) dolly += (0 - dolly) * (1 - Math.exp(-dt * 1.6));
+      ty += ((my - 0.5) * -7 - ty) * (1 - Math.exp(-dt * 3));
+      const tilt = reduced ? 0 : ty;
+      const yaw = reduced ? 0 : (mx - 0.5) * 9;
+      cam.style.transform = `translateZ(${dolly.toFixed(1)}px) rotateX(${tilt.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg) translate3d(${-cx}px, ${-cy}px, 0)`;
+      document.body.dataset.panX = (cx * 0.0007).toFixed(4);
+      document.body.dataset.panY = (cy * 0.0007).toFixed(4);
+      view.style.cssText = `width:${innerWidth * 0.04}px;height:${innerHeight * 0.04}px;transform:translate(${(cx - innerWidth / 2) * 0.04}px, ${(cy - innerHeight / 2) * 0.04}px)`;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener('astro:page-load', init);
+  document.addEventListener('astro:before-swap', () => {
+    ac?.abort();
+    delete document.body.dataset.panX;
+    delete document.body.dataset.panY;
+  });
+</script>

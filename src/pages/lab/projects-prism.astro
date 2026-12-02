@@ -1,0 +1,299 @@
+---
+/* lab · 造物 A：展台棱柱（第二版）。
+   八件围成一根八棱柱，一面一件；滚一格转一个面。每个面是对称的三栏：
+     左 —— 编号在上、名字压在下面（靠向中轴）
+     中 —— 中轴：立方体停在正中，身后一根竖线贯穿整屏（halo.ts 的 projects + data-halo-col）
+     右 —— 状态 / 日期在上，简介、链接、进入在下
+   面落定时，正对的那一面亮起站里本来的磨砂玻璃（data-glass，透明度跟着离正面多远走）；
+   转的时候玻璃先退、镜头往后让一点，看得见棱柱的厚边（.pr-edge），落定再推回来。
+   斜在两边的邻面只留名字和编号。底部一排编号是索引。 */
+import Base from '../../layouts/Base.astro';
+import LabBar from '../../components/LabBar.astro';
+import { SECS, ORDER, entriesOf } from '../../lib/entries';
+import { plain, dot, pad } from '../../lib/text';
+
+const list = await entriesOf('projects');
+const N = list.length;
+---
+
+<Base title="造物 · 展台棱柱" place="list" sec="projects">
+  <LabBar />
+  <section class="pr" style={`--n:${N}`}>
+    <div class="pr-stage">
+      <header class="pr-head">
+        <h1>造物</h1>
+        <p class="mono">{SECS.projects.en} · {pad(N)}</p>
+        <nav class="pr-sibs">
+          {ORDER.filter((x) => x !== 'projects').map((x) => <a href={`/${x}/`}>{SECS[x].t}</a>)}
+        </nav>
+      </header>
+      <div class="pr-rig">
+        <div class="pr-prism">
+          {
+            list.map((e, i) => {
+              const own = e.data.title;
+              const flat = e.data.plainTitle ?? plain(own);
+              return (
+                <article class="pr-face" data-i={i} data-href={`/projects/${e.id}/`}>
+                  <span class="pr-glass" data-glass aria-hidden="true" />
+                  <i class="pr-edge pr-edge--l" aria-hidden="true" />
+                  <i class="pr-edge pr-edge--r" aria-hidden="true" />
+                  <div class="pr-no">
+                    <span>{pad(i + 1)}</span>
+                    <small class="mono">/ {pad(N)}</small>
+                  </div>
+                  <div class="pr-meta mono">
+                    <span class="pr-st">{plain(e.data.status)}</span>
+                    <time datetime={e.data.date.toISOString()}>{dot(e.data.date)}</time>
+                  </div>
+                  <a class="pr-name" href={`/projects/${e.id}/`}>
+                    <span class="pr-flat">{flat}</span>
+                    {own !== flat && (
+                      <span class="pr-own" aria-hidden="true">
+                        {own}
+                      </span>
+                    )}
+                  </a>
+                  <div class="pr-foot">
+                    {e.data.description && <p class="pr-d">{plain(e.data.description)}</p>}
+                    {e.data.links.length > 0 && (
+                      <div class="pr-links">
+                        {e.data.links.map((l) => (
+                          <a href={l.href} target="_blank" rel="noopener" class="mono">
+                            {l.label} ↗
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                    <a href={`/projects/${e.id}/`} class="pr-go">
+                      进入 <span>→</span>
+                    </a>
+                  </div>
+                  <i class="pr-tick pr-tick--t" aria-hidden="true" />
+                  <i class="pr-tick pr-tick--b" aria-hidden="true" />
+                </article>
+              );
+            })
+          }
+        </div>
+      </div>
+      <i class="pr-x" data-x="projects" data-halo="projects" data-halo-col aria-hidden="true"></i>
+      <nav class="pr-idx mono" aria-label="件目">
+        {
+          list.map((e, i) => (
+            <button type="button" data-to={i} style={`--k:${i}`} title={e.data.plainTitle ?? plain(e.data.title)}>
+              {pad(i + 1)}
+            </button>
+          ))
+        }
+      </nav>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .pr { position: relative; height: calc((var(--n) - 1) * 70vh + 100vh); }
+  .pr-stage { position: sticky; top: 0; height: 100vh; overflow: hidden; perspective: 1700px; perspective-origin: 50% 48%; }
+  .pr-head { position: absolute; z-index: 5; left: 30px; top: 74px; display: flex; align-items: baseline; gap: 18px; }
+  .pr-head h1 { margin: 0; font-weight: 500; font-size: 26px; letter-spacing: 0.3em; }
+  .pr-head p { margin: 0; font-size: 10px; color: var(--ink-3); }
+  .pr-sibs { display: flex; gap: 14px; font-size: 13px; letter-spacing: 0.14em; color: var(--ink-3); }
+  .pr-sibs a:hover { color: var(--ink); }
+
+  .pr-rig { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; will-change: transform; }
+  .pr-prism { position: absolute; transform-style: preserve-3d; will-change: transform; }
+
+  /* 一个面：左 · 中轴 · 右 */
+  .pr-face {
+    --W: min(1180px, 76vw);
+    --H: min(640px, 68vh);
+    --d: 0; /* 离正面几格（JS 写） */
+    position: absolute; left: calc(var(--W) / -2); top: calc(var(--H) / -2); width: var(--W); height: var(--H);
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(200px, 20vw, 290px) minmax(0, 1fr); grid-template-rows: auto 1fr;
+    padding: 46px 52px 44px;
+    transform-style: preserve-3d; cursor: pointer;
+    border: 1.5px solid color-mix(in srgb, var(--ink) 13%, transparent);
+  }
+  /* 磨砂玻璃：画布按它的框画；只在正对时亮 */
+  .pr-glass { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+  /* 棱柱的厚边：面的左右两侧往里折 90° 的窄条，转起来才看得见 */
+  .pr-edge { position: absolute; top: 0; bottom: 0; width: 22px; background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 4%, transparent)); border-top: 1.5px solid var(--hair); border-bottom: 1.5px solid var(--hair); }
+  .pr-edge--l { left: 0; transform-origin: 0 50%; transform: rotateY(90deg); }
+  .pr-edge--r { right: 0; transform-origin: 100% 50%; transform: rotateY(-90deg); }
+  /* 中轴上下两端各一枚小菱形，接住贯穿的那根竖线 */
+  .pr-tick { position: absolute; left: 50%; width: 9px; height: 9px; margin-left: -4.5px; border: 1.5px solid var(--ink-2); transform: rotate(45deg); opacity: calc(1 - var(--d) * 2); }
+  .pr-tick--t { top: -5px; }
+  .pr-tick--b { bottom: -5px; }
+
+  .pr-no { grid-column: 1; grid-row: 1; display: flex; align-items: baseline; gap: 12px; opacity: calc(1 - var(--d) * 0.55); }
+  .pr-no span { font-size: clamp(54px, 5.4vw, 84px); line-height: 0.9; font-weight: 400; font-style: italic; letter-spacing: 0.02em; color: var(--ink-2); }
+  .pr-no small { font-size: 10.5px; color: var(--ink-3); }
+  .pr-meta { grid-column: 3; grid-row: 1; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-size: 10.5px; color: var(--ink-3); opacity: calc(1 - var(--d) * 2.2); }
+  .pr-st { padding: 4px 10px 4px 9px; border: 1.5px solid var(--hair); color: var(--ink); letter-spacing: 0.16em; }
+  .pr-st::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 8px; transform: rotate(45deg) translateY(-1px); background: var(--amber); }
+
+  .pr-name { grid-column: 1; grid-row: 2; align-self: end; justify-self: end; text-align: right; display: grid; font-size: clamp(40px, 4.4vw, 76px); line-height: 1.1; letter-spacing: 0.02em; word-break: keep-all; text-wrap: balance; transform: translateZ(70px); opacity: calc(1 - var(--d) * 0.45); }
+  .pr-flat, .pr-own { grid-area: 1 / 1; transition: opacity 0.6s, filter 0.6s, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pr-own { opacity: 0; filter: blur(8px); transform: translateY(6px); }
+  .pr-face:hover .pr-own { opacity: 1; filter: none; transform: none; }
+  .pr-face:hover .pr-flat:has(+ .pr-own) { opacity: 0; filter: blur(8px); transform: translateY(-6px); }
+
+  .pr-foot { grid-column: 3; grid-row: 2; align-self: end; display: flex; flex-direction: column; gap: 18px; transform: translateZ(40px); opacity: calc(1 - var(--d) * 2.2); }
+  .pr-d { margin: 0; font-size: 15.5px; line-height: 1.85; color: var(--ink-2); max-width: 24em; }
+  .pr-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .pr-links a { font-size: 10.5px; color: var(--ink-3); text-transform: none; letter-spacing: 0.06em; padding-bottom: 2px; border-bottom: 1.5px solid var(--hair); transition: color 0.2s, border-color 0.2s; }
+  .pr-links a:hover { color: var(--ink); border-color: var(--ink-3); }
+  .pr-go { align-self: flex-start; font-size: 15px; letter-spacing: 0.3em; padding: 8px 0; border-bottom: 1.5px solid var(--ink-3); }
+  .pr-go span { display: inline-block; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pr-go:hover span { transform: translateX(6px); }
+  .pr-no, .pr-name, .pr-d, .pr-meta, .pr-go { text-shadow: 0 0 16px color-mix(in srgb, var(--rm-bg) 80%, transparent), 0 0 4px color-mix(in srgb, var(--rm-bg) 60%, transparent); }
+
+  /* 立方体：正中，在中轴上 */
+  .pr-x { position: absolute; z-index: 4; left: calc(50% - 100px); top: calc(50% - 100px); width: 200px; height: 200px; }
+
+  /* 底部索引 */
+  .pr-idx { position: absolute; z-index: 5; left: 50%; bottom: 30px; translate: -50% 0; display: flex; gap: 6px; }
+  .pr-idx button { position: relative; padding: 8px 8px 10px; font-size: 10.5px; color: var(--ink-3); letter-spacing: 0.08em; opacity: 0; translate: 0 6px; transition: opacity 0.6s calc(0.6s + var(--k) * 0.06s), translate 0.6s calc(0.6s + var(--k) * 0.06s), color 0.3s; }
+  .pr.on .pr-idx button { opacity: 1; translate: 0 0; }
+  .pr-idx button::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 2px; height: 1.5px; background: var(--amber); transform: scaleX(0); transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pr-idx button:hover { color: var(--ink-2); }
+  .pr-idx button.f { color: var(--ink); }
+  .pr-idx button.f::after { transform: none; }
+</style>
+
+<script>
+  import { navigate } from 'astro:transitions/client';
+  import { playFx } from '../../scripts/sound';
+  import { whenBooted } from '../../scripts/booted';
+
+  let ac: AbortController | null = null;
+  function init() {
+    const root = document.querySelector<HTMLElement>('.pr');
+    if (!root) return;
+    ac?.abort();
+    ac = new AbortController();
+    const sig = { signal: ac.signal };
+    document.body.dataset.scrollPan = '0.15';
+    const rig = root.querySelector<HTMLElement>('.pr-rig')!;
+    const prism = root.querySelector<HTMLElement>('.pr-prism')!;
+    const faces = [...root.querySelectorAll<HTMLElement>('.pr-face')];
+    const glass = faces.map((f) => f.querySelector<HTMLElement>('.pr-glass')!);
+    const ticks = [...root.querySelectorAll<HTMLButtonElement>('.pr-idx button')];
+    const N = faces.length;
+    const A = (2 * Math.PI) / N;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = () => innerHeight * 0.7;
+    const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+    let R = 0;
+    const layout = () => {
+      faces.forEach((f) => (f.style.transform = 'none'));
+      const W = faces[0].getBoundingClientRect().width;
+      R = (W / 2 / Math.tan(Math.PI / N)) * 1.02;
+      faces.forEach((f, i) => (f.style.transform = `rotateY(${i * A}rad) translateZ(${R}px)`));
+    };
+    layout();
+    addEventListener('resize', layout, sig);
+    let t0 = Infinity;
+    whenBooted(() => {
+      t0 = performance.now();
+      root.classList.add('on');
+    });
+
+    const go = (i: number) => scrollTo({ top: clamp(i, 0, N - 1) * step(), behavior: reduced ? 'instant' : 'smooth' });
+    let acc = 0,
+      lockUntil = 0;
+    addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) return;
+        e.preventDefault();
+        const now = performance.now();
+        acc += e.deltaY;
+        if (now < lockUntil) return;
+        if (Math.abs(acc) > 30) {
+          go(Math.round(scrollY / step()) + Math.sign(acc));
+          acc = 0;
+          lockUntil = now + 600;
+        }
+      },
+      { passive: false, ...sig },
+    );
+    addEventListener('scrollend', () => {
+      const i = Math.round(scrollY / step());
+      if (Math.abs(scrollY - i * step()) > 2) go(i);
+    }, sig);
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') (e.preventDefault(), go(Math.round(scrollY / step()) + 1));
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') (e.preventDefault(), go(Math.round(scrollY / step()) - 1));
+      },
+      sig,
+    );
+    ticks.forEach((b) => b.addEventListener('click', () => go(Number(b.dataset.to)), sig));
+    faces.forEach((f, i) =>
+      f.addEventListener(
+        'click',
+        (e) => {
+          const a = (e.target as Element).closest('a');
+          if (i !== focus) {
+            e.preventDefault();
+            return go(i);
+          }
+          if (!a) navigate(f.dataset.href!);
+        },
+        sig,
+      ),
+    );
+
+    let mx = 0.5,
+      my = 0.5,
+      tx = 0,
+      ty = 0,
+      pull = 0;
+    addEventListener('pointermove', (e) => ((mx = e.clientX / innerWidth), (my = e.clientY / innerHeight)), sig);
+
+    let s = scrollY / step(),
+      focus = -1,
+      prev = performance.now();
+    const frame = (now: number) => {
+      if (!root.isConnected) return;
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+      const target = scrollY / step();
+      s += (target - s) * (reduced ? 1 : 1 - Math.exp(-dt * 6));
+      // 进场：从侧面多转 1.4 个面、推远 700px，先快后慢地收回来
+      const k = reduced ? 1 : Math.max(0, Math.min(1, (now - t0) / 1800));
+      const e = (1 - k) ** 3;
+      const pos = s - 1.4 * e;
+      // 转动时镜头往后让：离落定越远让得越多
+      const turning = Math.min(1, Math.abs(target - s) * 1.6);
+      pull += (turning - pull) * (1 - Math.exp(-dt * (turning > pull ? 10 : 4)));
+      tx += ((mx - 0.5) * 5 - tx) * (1 - Math.exp(-dt * 3));
+      ty += ((my - 0.5) * -3.5 - ty) * (1 - Math.exp(-dt * 3));
+      rig.style.transform = `translateZ(${(-R - 700 * e - (reduced ? 0 : 320 * pull)).toFixed(1)}px) rotateX(${reduced ? 0 : ty.toFixed(2)}deg)`;
+      prism.style.transform = `rotateY(${(-pos * A + (reduced ? 0 : (tx * Math.PI) / 180)).toFixed(4)}rad)`;
+      faces.forEach((f, i) => {
+        const d = Math.abs(i - pos);
+        f.style.setProperty('--d', Math.min(d, 2).toFixed(3));
+        f.style.opacity = clamp(1.3 - d * 0.7, 0, 1).toFixed(3);
+        f.style.pointerEvents = d < 1.2 ? '' : 'none';
+        // 玻璃只在正对、落定时亮
+        glass[i].style.opacity = (Math.max(0, 1 - d * 6) * (1 - pull)).toFixed(3);
+      });
+      const fi = clamp(Math.round(target), 0, N - 1);
+      if (fi !== focus) {
+        if (focus >= 0) playFx('hover', { jitter: 0.02, gain: 0.5, pan: 0 });
+        focus = fi;
+        ticks.forEach((b, i) => b.classList.toggle('f', i === fi));
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener('astro:page-load', init);
+  document.addEventListener('astro:before-swap', () => {
+    ac?.abort();
+    delete document.body.dataset.scrollPan;
+  });
+</script>
