@@ -270,6 +270,36 @@ void main(){
   o = vec4(c * uA, uA);
 }`;
 
+/* 晶体身后的一层：页面用 Canvas2D 画的柔光（scripts/halo.ts）。按地面同一套格取样、同一套抖动量化，
+   光落到地上就成了像素；夜里加上去（亮），昼里乘上去（一层淡彩影）。贴在地面之上、晶体之下 */
+const UNDER_FS = `#version 300 es
+precision mediump float;
+uniform sampler2D uO;
+uniform vec2 uRes;    // 画布 px
+uniform float uCell;  // 一格几画布 px
+uniform float uDay;
+uniform float uMul;   // 0：加光那一遍；1：乘影那一遍
+out vec4 o;
+float bayer(vec2 p){ ivec2 i = ivec2(mod(p, 4.0));
+  int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[i.y*4+i.x]) + 0.5) / 16.0; }
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  vec2 cell = floor(fc / uCell);
+  vec2 uv = (cell + 0.5) * uCell / uRes; uv.y = 1.0 - uv.y;
+  vec4 t = texture(uO, uv);            // 预乘过的
+  float a = max(max(t.r, t.g), t.b);
+  vec3 hue = a > 0.0 ? t.rgb / a : vec3(0.0);
+  float L = 7.0;
+  float q = clamp(floor(a * L + bayer(cell) - 0.3) / L, 0.0, 1.0);
+  vec2 inC = fract(fc / uCell);
+  float gap = step(inC.x, 1.0 / uCell) + step(inC.y, 1.0 / uCell);
+  q *= 1.0 - min(gap, 1.0) * 0.6;
+  // 夜：加光（blend ONE, ONE）；昼：乘一层偏色的影（blend DST_COLOR, ZERO）
+  vec3 night = hue * q * 0.9 * (1.0 - uDay);
+  vec3 day = mix(vec3(1.0), hue * 0.62, q * 0.85 * uDay);
+  o = vec4(mix(night, day, uMul), 1.0);
+}`;
+
 function sh(gl, type, src) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src);
@@ -455,6 +485,13 @@ export function createGround(canvas) {
   const P1 = prog(gl, FIELD_VS, FIELD_FS);
   const P2 = prog(gl, FIELD_VS, COMP_FS);
   const P3 = prog(gl, XTAL_VS, XTAL_FS);
+  const P4 = prog(gl, FIELD_VS, UNDER_FS);
+  const underTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, underTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   const quad = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -513,7 +550,7 @@ export function createGround(canvas) {
   }
 
   const pal = new Float32Array(12);
-  /* f: { time, pan:[x,y], hot:[x,y,k] (css px), mouse:[x,y], day, coarse, glass:[{x,y,w,h,r,a,fill}], crystals:[{mesh,x,y,size,rot,a,tint,glow}], wash:[r,g,b,k], washAt:[x,y,r] (css px) } */
+  /* f: { time, pan:[x,y], hot:[x,y,k] (css px), mouse:[x,y], day, coarse, glass:[{x,y,w,h,r,a,fill}], crystals:[{mesh,x,y,size,rot,a,tint,glow}], wash:[r,g,b,k], washAt:[x,y,r] (css px), under?: 2D 画布（铺满视口，分辨率随意，按格取样） } */
   function draw(f) {
     resize();
     const W = canvas.width, H = canvas.height, d = S.dpr, cp = S.cellPx;
@@ -567,6 +604,34 @@ export function createGround(canvas) {
     gl.uniform4fv(P2.u.uR, R);
     gl.uniform4fv(P2.u.uRs, Rs);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2.5 晶体落在地上的光
+    if (f.under) {
+      gl.enable(gl.BLEND);
+      gl.useProgram(P4.p);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, underTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f.under);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.uniform1i(P4.u.uO, 1);
+      gl.uniform2f(P4.u.uRes, W, H);
+      gl.uniform1f(P4.u.uCell, cp);
+      gl.uniform1f(P4.u.uDay, f.day);
+      // 夜的光加上去，昼的影乘上去；昼夜之间两遍各按权重
+      if (f.day < 0.999) {
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.uniform1f(P4.u.uMul, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      if (f.day > 0.001) {
+        gl.blendFunc(gl.DST_COLOR, gl.ZERO);
+        gl.uniform1f(P4.u.uMul, 1);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.disable(gl.BLEND);
+    }
 
     // 3. 晶体
     if (f.crystals.length) {

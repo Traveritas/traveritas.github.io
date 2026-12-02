@@ -1,0 +1,267 @@
+---
+/* lab · 造物 C：光柱列。
+   一条地平线横过整屏，八件作品的名字竖排着立在线上，一件一列；线下是日期与状态，还有名字很淡的倒影。
+   每列脚下、正压在地平线上的地方留一块空位（平时只是一枚小菱形）：选中的那一件，立方体停进它的空位，
+   身后的光柱（halo.ts 的 projects + data-halo-col）从上到下穿过这一列，名字换回它自己的字形；
+   这一列往右让开一块，简介、链接、进入在里面站起来。其余几列退暗。
+   选中：滚轮 / ← → / 点名字；已经选中的再点一下进读页。悬停只让那一列稍亮一点，不换选中（换了列宽会动，指针底下会来回跳）。
+   无 JS 时第一件是选中的样子，其余的名字照样能点进去。 */
+import Base from '../../layouts/Base.astro';
+import LabBar from '../../components/LabBar.astro';
+import { SECS, ORDER, entriesOf } from '../../lib/entries';
+import { plain, dot, pad } from '../../lib/text';
+
+const list = await entriesOf('projects');
+const N = list.length;
+---
+
+<Base title="造物 · 光柱列" place="list" sec="projects">
+  <LabBar note="滚轮 / ← → 换一件；点选中那件的名字进去" />
+  <section class="pc" style={`--n:${N}`}>
+    <header class="pc-head">
+      <h1>造物</h1>
+      <p class="mono">{SECS.projects.en} · {pad(N)}</p>
+      <nav class="pc-sibs">
+        {ORDER.filter((x) => x !== 'projects').map((x) => <a href={`/${x}/`}>{SECS[x].t}</a>)}
+      </nav>
+    </header>
+
+    <i class="pc-horizon" aria-hidden="true"></i>
+    <ol class="pc-row">
+      {
+        list.map((e, i) => {
+          const own = e.data.title;
+          const flat = e.data.plainTitle ?? plain(own);
+          const href = `/projects/${e.id}/`;
+          return (
+            <li class:list={['pc-col', { f: i === 0, 'pc-col--l': i >= N / 2 }]} style={`--i:${i}`} data-i={i}>
+              <div class="pc-stem">
+                <a class="pc-name" href={href}>
+                  <span class="pc-flat">{flat}</span>
+                  {own !== flat && (
+                    <span class="pc-own" aria-hidden="true">
+                      {own}
+                    </span>
+                  )}
+                </a>
+                <span class="pc-seat" aria-hidden="true" />
+                <span class="pc-echo" aria-hidden="true">
+                  {flat}
+                </span>
+                <span class="pc-lead mono">
+                  <time datetime={e.data.date.toISOString()}>{dot(e.data.date)}</time>
+                  <span class="pc-st">{plain(e.data.status)}</span>
+                </span>
+              </div>
+              <div class="pc-info">
+                {e.data.description && <p class="pc-d">{plain(e.data.description)}</p>}
+                {e.data.links.length > 0 && (
+                  <div class="pc-links">
+                    {e.data.links.map((l) => (
+                      <a href={l.href} target="_blank" rel="noopener" class="mono">
+                        {l.label} ↗
+                      </a>
+                    ))}
+                  </div>
+                )}
+                <a href={href} class="pc-go">
+                  进入 <span>→</span>
+                </a>
+              </div>
+            </li>
+          );
+        })
+      }
+    </ol>
+    <i class="pc-x" data-x="projects" data-halo="projects" data-halo-col aria-hidden="true"></i>
+  </section>
+</Base>
+
+<style>
+  .pc {
+    --hz: 63vh; /* 地平线 */
+    --seat: 132px; /* 空位（立方体）的边长 */
+    --info: clamp(260px, 22vw, 340px); /* 选中那列往右让开的宽 */
+    --cw: calc((100vw - 2 * var(--gut) - var(--info)) / var(--n)); /* 一列的基本宽 */
+    --gut: 5vw;
+    position: relative; height: 100vh; overflow: hidden;
+  }
+  .pc-head { position: absolute; z-index: 5; left: 30px; top: 74px; display: flex; align-items: baseline; gap: 18px; }
+  .pc-head h1 { margin: 0; font-weight: 500; font-size: 26px; letter-spacing: 0.3em; }
+  .pc-head p { margin: 0; font-size: 10px; color: var(--ink-3); }
+  .pc-sibs { display: flex; gap: 14px; font-size: 13px; letter-spacing: 0.14em; color: var(--ink-3); }
+  .pc-sibs a:hover { color: var(--ink); }
+
+  /* 地平线：从中间往两边画出来，两头淡出 */
+  .pc-horizon { position: absolute; left: 0; right: 0; top: var(--hz); height: 1.5px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 26%, transparent) 14%, color-mix(in srgb, var(--ink) 26%, transparent) 86%, transparent); transform: scaleX(0); transition: transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pc.on .pc-horizon { transform: none; }
+
+  .pc-row { position: absolute; inset: 0 var(--gut); margin: 0; padding: 0; list-style: none; display: flex; }
+  .pc-col { position: relative; flex: 0 0 var(--cw); height: 100%; transition: flex-basis 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pc-col.f { flex-basis: calc(var(--cw) + var(--info)); }
+
+  /* 一列：名字在线上，空位压在线上，日期与倒影在线下 */
+  .pc-stem { position: absolute; left: 0; width: var(--cw); top: 0; bottom: 0; }
+  .pc-name {
+    position: absolute; left: 50%; bottom: calc(100vh - var(--hz) + var(--seat) / 2 + 14px);
+    display: grid; writing-mode: vertical-rl; font-size: clamp(24px, 2.3vw, 34px); line-height: 1.3; letter-spacing: 0.08em;
+    word-break: keep-all; text-wrap: balance; text-align: end; /* 太长的名字折成两列（竖排里往左折），每列都落在脚下 */
+    translate: -50% 0; max-height: calc(var(--hz) - var(--seat) / 2 - 170px);
+    color: var(--ink-2); opacity: 0.42; transition: opacity 0.6s, color 0.6s;
+  }
+  .pc-flat, .pc-own { grid-area: 1 / 1; transition: opacity 0.7s, filter 0.7s, transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pc-own { opacity: 0; filter: blur(8px); transform: translateY(-8px); }
+  .pc-col.f .pc-own { opacity: 1; filter: none; transform: none; }
+  .pc-col.f .pc-flat:has(+ .pc-own) { opacity: 0; filter: blur(8px); transform: translateY(8px); }
+  .pc-col:hover .pc-name { opacity: 0.7; }
+  .pc-col.f .pc-name { opacity: 1; color: var(--ink); }
+
+  /* 空位：平时一枚小菱形压在线上；选中时立方体停进来，菱形让开 */
+  .pc-seat { position: absolute; left: 50%; top: var(--hz); width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border: 1.5px solid var(--ink-3); background: var(--rm-bg, transparent); transform: rotate(45deg); transition: opacity 0.4s, transform 0.6s; }
+  .pc-col:hover .pc-seat { border-color: var(--ink-2); }
+  .pc-col.f .pc-seat { opacity: 0; transform: rotate(45deg) scale(3); }
+
+  /* 倒影：线下名字的一道很淡的影子 */
+  .pc-echo {
+    position: absolute; left: 50%; top: calc(var(--hz) + var(--seat) / 2 + 14px);
+    writing-mode: vertical-rl; font-size: clamp(24px, 2.3vw, 34px); line-height: 1; letter-spacing: 0.08em; white-space: nowrap;
+    translate: -50% 0; transform: scaleY(-1); transform-origin: 50% 0; color: var(--ink); opacity: 0;
+    filter: blur(2.5px); mask-image: linear-gradient(0deg, transparent 20%, #000); pointer-events: none; transition: opacity 0.8s;
+  }
+  .pc-col.f .pc-echo { opacity: 0.1; }
+
+  .pc-lead { position: absolute; left: 50%; top: calc(var(--hz) + 22px); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 10px; color: var(--ink-3); white-space: nowrap; opacity: 0.6; transition: opacity 0.6s, top 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pc-col.f .pc-lead { top: calc(var(--hz) + var(--seat) / 2 + 18px); opacity: 1; }
+  .pc-col.f .pc-echo { top: calc(var(--hz) + var(--seat) / 2 + 70px); }
+  .pc-st { letter-spacing: 0.14em; color: var(--ink-2); }
+  .pc-col.f .pc-st::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 7px; transform: rotate(45deg) translateY(-1px); background: var(--amber); }
+
+  /* 让开的那一块：简介、链接、进入，底边贴着名字的脚 */
+  .pc-info {
+    position: absolute; left: var(--cw); width: calc(var(--info) - 28px); bottom: calc(100vh - var(--hz) + var(--seat) / 2 + 14px);
+    display: flex; flex-direction: column; gap: 18px; opacity: 0; translate: 0 10px; pointer-events: none;
+    transition: opacity 0.5s, translate 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .pc-col.f .pc-info { opacity: 1; translate: 0 0; pointer-events: auto; transition-delay: 0.35s; }
+  .pc-d { margin: 0; font-size: 15px; line-height: 1.85; color: var(--ink-2); }
+  .pc-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .pc-links a { font-size: 10.5px; color: var(--ink-3); text-transform: none; letter-spacing: 0.06em; padding-bottom: 2px; border-bottom: 1.5px solid var(--hair); transition: color 0.2s, border-color 0.2s; }
+  .pc-links a:hover { color: var(--ink); border-color: var(--ink-3); }
+  .pc-go { align-self: flex-start; font-size: 15px; letter-spacing: 0.3em; padding: 8px 0; border-bottom: 1.5px solid var(--ink-3); }
+  .pc-go span { display: inline-block; transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pc-go:hover span { transform: translateX(6px); }
+  .pc-name, .pc-d, .pc-lead, .pc-go, .pc-head { text-shadow: 0 0 16px color-mix(in srgb, var(--rm-bg) 80%, transparent), 0 0 4px color-mix(in srgb, var(--rm-bg) 60%, transparent); }
+
+  /* 立方体的锚：JS 把它挪到选中那列的空位上 */
+  .pc-x { position: absolute; z-index: 4; left: 0; top: 0; width: var(--seat); height: var(--seat); margin: calc(var(--seat) / -2) 0 0 calc(var(--seat) / -2); pointer-events: none; }
+
+  /* 进场：名字从地平线里往上长出来，一列接一列 */
+  :global(html.js) .pc-name { clip-path: inset(100% 0 0 0); }
+  :global(html.js) .pc-lead { clip-path: inset(0 0 100% 0); }
+  .pc.on .pc-name, .pc.on .pc-lead { clip-path: inset(0); transition: clip-path 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) calc(0.4s + var(--i) * 0.08s), opacity 0.6s, color 0.6s, top 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+  /* 窄屏：整排横着滑，让开的那块落到线下 */
+  @media (max-width: 760px) {
+    .pc { --cw: 30vw; --info: 0px; --gut: 16px; --hz: 50vh; --seat: 96px; overflow-x: auto; }
+    .pc-row { right: auto; width: max-content; }
+    .pc-info { position: fixed; left: 16px; right: 16px; width: auto; bottom: 96px; }
+    .pc-name { max-height: calc(var(--hz) - var(--seat) / 2 - 190px); }
+    .pc-echo { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pc-col, .pc-name, .pc-info, .pc-horizon { transition: none !important; }
+  }
+</style>
+
+<script>
+  import { navigate } from 'astro:transitions/client';
+  import { playFx } from '../../scripts/sound';
+  import { whenBooted } from '../../scripts/booted';
+
+  let ac: AbortController | null = null;
+  function init() {
+    const root = document.querySelector<HTMLElement>('.pc');
+    if (!root) return;
+    ac?.abort();
+    ac = new AbortController();
+    const sig = { signal: ac.signal };
+    document.documentElement.classList.add('js');
+    const cols = [...root.querySelectorAll<HTMLElement>('.pc-col')];
+    const seats = cols.map((c) => c.querySelector<HTMLElement>('.pc-seat')!);
+    const xEl = root.querySelector<HTMLElement>('.pc-x')!;
+    const N = cols.length;
+    const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+    let focus = 0;
+
+    whenBooted(() => {
+      void root.offsetWidth; // 先让「藏起来」的样子落地，进场的过渡才演得出来
+      root.classList.add('on');
+    });
+
+    const set = (i: number, quiet = false) => {
+      i = clamp(i, 0, N - 1);
+      if (i === focus) return;
+      focus = i;
+      cols.forEach((c, k) => c.classList.toggle('f', k === i));
+      // 地面跟着选中的那件往旁边挪一点
+      document.body.dataset.panX = (i * 0.05).toFixed(3);
+      if (!quiet) playFx('hover', { jitter: 0.02, gain: 0.5, pan: (i / (N - 1)) * 1.2 - 0.6 });
+    };
+
+    let acc = 0,
+      lockUntil = 0;
+    addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) return;
+        e.preventDefault();
+        const now = performance.now();
+        acc += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (now < lockUntil) return;
+        if (Math.abs(acc) > 30) {
+          set(focus + Math.sign(acc));
+          acc = 0;
+          lockUntil = now + 420;
+        }
+      },
+      { passive: false, ...sig },
+    );
+    addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') (e.preventDefault(), set(focus + 1));
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') (e.preventDefault(), set(focus - 1));
+        if (e.key === 'Enter' && document.activeElement === document.body) navigate(cols[focus].querySelector<HTMLAnchorElement>('.pc-name')!.href);
+      },
+      sig,
+    );
+    // 点一列：没选中的先选中；选中的名字照常进去
+    cols.forEach((c, i) =>
+      c.querySelector('.pc-stem')!.addEventListener(
+        'click',
+        (e) => {
+          if (i === focus) return;
+          e.preventDefault();
+          set(i);
+        },
+        sig,
+      ),
+    );
+    // Tab 走到哪一列的名字，就选中哪一列
+    cols.forEach((c, i) => c.querySelector('.pc-name')!.addEventListener('focus', () => set(i, true), sig));
+
+    // 立方体的锚每帧追选中那列的空位（列宽在过渡，空位跟着走）
+    const frame = () => {
+      if (!root.isConnected) return;
+      const r = seats[focus].getBoundingClientRect();
+      xEl.style.transform = `translate(${(r.left + r.width / 2).toFixed(1)}px, ${(r.top + r.height / 2).toFixed(1)}px)`;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener('astro:page-load', init);
+  document.addEventListener('astro:before-swap', () => {
+    ac?.abort();
+    delete document.body.dataset.panX;
+  });
+</script>

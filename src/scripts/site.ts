@@ -14,6 +14,7 @@ import { initToolstar, toolstarPage } from './toolstar';
 import { initAve, aveEnterRoute, aveRouteEnd } from './ave';
 import { initCursor } from './cursor';
 import { setFace, setMix, setFlipper, reapply } from './reality';
+import { paintHalos, type Halo } from './halo';
 
 type Sec = 'articles' | 'moments' | 'projects';
 type Place = 'home' | 'list' | 'read' | 'lost' | 'find' | 'tag' | 'gate';
@@ -199,9 +200,19 @@ try {
   /* WebGL2 不可用时退回纯静态底色，不阻断页面进入 */
 }
 
+/* 左上角「这一处」：回到这一页的开头。长舞台的页（断章的轮、闪念的线）本来就靠滚动驱动，滚回顶就是回到开头；
+   要额外收拾状态的页（造物收起抽屉）听 crumb:top */
+document.addEventListener('click', (e) => {
+  if (!(e.target as Element).closest?.('#crumb .here')) return;
+  document.dispatchEvent(new CustomEvent('crumb:top'));
+  scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+});
+
 /* 晶体：三处各一颗，外加 NEXUS 门上那一颗（四维晶体的切面，切的位置一直在慢慢走，形也跟着变） */
 type Crys = Sec | 'nexus';
 const CRYS: Crys[] = [...ORDER, 'nexus'];
+const haloCv = document.createElement('canvas');
+const haloCtx = haloCv.getContext('2d')!;
 const TINT: Record<Crys, number[]> = { ...Object.fromEntries(ORDER.map((k) => [k, SECS[k].tint])), nexus: [0.93, 0.9, 1.0] } as Record<Crys, number[]>;
 const MESHOF: Record<Crys, string> = { ...MESH, nexus: 'nexus' };
 type X = { x: number; y: number; s: number; a: number; glow: number; spin: number; seen: boolean };
@@ -268,7 +279,7 @@ let lastHoverEl: Element | null = null;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType === 'touch') return;
   const hit = (e.target as Element).closest?.(
-    'a.door[data-sec], a.sib, .pj > a, .ar > a, .mo, a.gate-door, .read .back',
+    'a.door[data-sec], a.sib, .pj > a, .ar > a, .mo, .wh-it.f > a, .tl-card, .dr-head, a.gate-door, .read .back',
   );
   if (!hit || hit === lastHoverEl) return;
   if (e.relatedTarget instanceof Node && hit.contains(e.relatedTarget)) return;
@@ -493,10 +504,15 @@ function frame(now: number) {
 
   st.day += ((night ? 0 : 1) - st.day) * k(3);
   setMix(st.day);
-  const scrollPanX = reduced ? 0 : scrollY * 0.00025;
-  const scrollPanY = reduced ? 0 : scrollY * 0.0006;
-  st.pan[0] += (st.panT[0] + scrollPanX - st.pan[0]) * k(2.2);
-  st.pan[1] += (st.panT[1] + scrollPanY - st.pan[1]) * k(2.2);
+  // 页面可以在 body 上写 data-scroll-pan 压低滚动带动地面的幅度（lab 里那几页靠长滚动驱动舞台）
+  const panScale = parseFloat(document.body.dataset.scrollPan ?? '1');
+  const scrollPanX = reduced ? 0 : scrollY * 0.00025 * panScale;
+  const scrollPanY = reduced ? 0 : scrollY * 0.0006 * panScale;
+  // 不靠滚动、自己挪视角的页（lab 的散页场）在 body 上写 data-pan-x / data-pan-y，地面跟着挪
+  const extraX = reduced ? 0 : parseFloat(document.body.dataset.panX ?? '0');
+  const extraY = reduced ? 0 : parseFloat(document.body.dataset.panY ?? '0');
+  st.pan[0] += (st.panT[0] + scrollPanX + extraX - st.pan[0]) * k(2.2);
+  st.pan[1] += (st.panT[1] + scrollPanY + extraY - st.pan[1]) * k(2.2);
   st.gain += (st.gainT - st.gain) * k(2);
 
   // 加载 / 换页：格随真实加载进度一拍拍收细，全部就绪后落到 1 再放行页面
@@ -563,11 +579,14 @@ function frame(now: number) {
     el._h = (el._h || 0) + (hov - (el._h || 0)) * k(10);
     const ea = parseFloat(getComputedStyle(el).opacity) || 0;
     const pa = parseFloat(getComputedStyle(el.parentElement!).opacity);
-    glass.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: sheet ? 3 : 2, a: ea * (isNaN(pa) ? 1 : pa) * st.viewA, fill: sheet ? 0.86 : 0.72 - el._h * 0.22 });
+    // data-glass-fill：这一片的底色浓度（越小越透、越淡）
+    const gf = parseFloat(el.dataset.glassFill ?? '');
+    glass.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: sheet ? 3 : 2, a: ea * (isNaN(pa) ? 1 : pa) * st.viewA, fill: !isNaN(gf) ? gf : sheet ? 0.86 : 0.72 - el._h * 0.22 });
   }
   // 晶体：追各自在页面里的锚点
   let hotT = [mouse[0], mouse[1], 0];
   const crystals = [];
+  const halos: Halo[] = [];
   const doorK = door > 0 ? Math.min(1, (now - door) / DOOR_MS) : 0;
   const reducedMotion = reduced;
   for (const name of CRYS) {
@@ -636,6 +655,9 @@ function frame(now: number) {
     const rot = gate
       ? euler(0.62 + Math.sin(xq * 0.23) * 0.22, sq + ph, 0.32 + Math.sin(xq * 0.17) * 0.18)
       : euler(0.35 + Math.sin(xq * 0.3 + ph) * 0.12, sq + ph, Math.sin(xq * 0.21 + ph) * 0.1);
+    // 锚点上写了 data-halo 的：身后落一层光（scripts/halo.ts），跟着晶体平滑后的位置走
+    const hk = (el as HTMLElement | null)?.dataset.halo;
+    if (hk && c.a > 0.01) halos.push({ kind: hk, x: c.x, y: c.y, s: size, a: c.a * st.viewA, glow: c.glow, p: (el as HTMLElement).dataset });
     crystals.push({
       mesh: MESHOF[name],
       x: c.x,
@@ -662,7 +684,18 @@ function frame(now: number) {
   for (let i = 0; i < 3; i++) st.hot[i] += (hotT[i] - st.hot[i]) * k(i === 2 ? 5 : 12);
 
   if (ground) {
-    ground.draw({ time: tq, pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt });
+    let under: HTMLCanvasElement | null = null;
+    if (halos.length) {
+      // 只是柔光，地面按格（4 css px）取样：半分辨率就够
+      const hd = 0.5;
+      const W = Math.round(innerWidth * hd),
+        H = Math.round(innerHeight * hd);
+      if (haloCv.width !== W || haloCv.height !== H) ((haloCv.width = W), (haloCv.height = H));
+      haloCtx.setTransform(hd, 0, 0, hd, 0, 0);
+      paintHalos(haloCtx, halos, tq, st.day, innerWidth, innerHeight);
+      under = haloCv;
+    }
+    ground.draw({ time: tq, pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under });
     if (!glDrawn) {
       glDrawn = true;
       requestAnimationFrame(() => resolveGl());

@@ -77,9 +77,9 @@ export default defineConfig({
   },
   integrations: [
     legacy,
-    // 寻找页是工具页，不进 sitemap；/legacy/ 不走 Astro 的路由，本来就不在里面
+    // 寻找页是工具页、lab 是原型，都不进 sitemap；/legacy/ 不走 Astro 的路由，本来就不在里面
     sitemap({
-      filter: (page) => !/^\/find\//.test(new URL(page).pathname),
+      filter: (page) => !/^\/(find|lab)\//.test(new URL(page).pathname),
       serialize(item) {
         const d = LASTMOD.get(decodeURI(new URL(item.url).pathname));
         return d ? { ...item, lastmod: d.toISOString() } : item;
