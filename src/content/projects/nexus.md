@@ -6,6 +6,8 @@ status: ALPHA
 links:
   - label: GitHub 仓库
     href: https://github.com/Traveritas/nexus
+  - label: NEXUS
+    href: https://traveritas.is-a.dev/nexus
 draft: false
 ave: 别走丢了哦。
 ---
