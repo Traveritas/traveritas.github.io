@@ -1,4 +1,3 @@
-import { navigate } from 'astro:transitions/client';
 import { playFx } from './sound';
 import { whenBooted } from './booted';
 
@@ -25,8 +24,6 @@ export function mountArticles(root: HTMLElement): () => void {
   let s = scrollY / step();
   let entry = reduced ? 0 : 2.6; // 进场：多转 2.6 格再减速停下（更紧凑，更快入焦）
   let t0 = Infinity;
-  let leave = 0;
-  let leaving = -1;
   let focus = -1;
   let rafId = 0;
   let alive = true;
@@ -83,21 +80,12 @@ export function mountArticles(root: HTMLElement): () => void {
     li.querySelector('a')!.addEventListener(
       'click',
       (e) => {
-        e.preventDefault();
-        if (i !== focus) return go(i);
-        if (leaving >= 0) return;
-        leaving = i;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        if (i !== focus) {
+          e.preventDefault();
+          return go(i);
+        }
         sessionStorage.setItem('articles-wheel', String(i));
-        const href = (e.currentTarget as HTMLAnchorElement).href;
-        // 题目飞到读页 h1 的位置（.sheet 760 宽、正文左边距 76、顶 112+72）
-        const t = li.querySelector<HTMLElement>('.wh-t')!;
-        const r = t.getBoundingClientRect();
-        const tx = Math.max(12, innerWidth / 2 - 380 + 76) - r.left;
-        const ty = 112 + 72 - r.top;
-        t.classList.add('fly');
-        t.style.transformOrigin = '0 0';
-        t.style.transform = `translate(${tx}px, ${ty}px) scale(${34 / parseFloat(getComputedStyle(t).fontSize)})`;
-        setTimeout(() => navigate(href), reduced ? 0 : 480);
       },
       sig,
     );
@@ -129,7 +117,6 @@ export function mountArticles(root: HTMLElement): () => void {
       const k = Math.max(0, Math.min(1, (now - t0) / 1450));
       entry = 2.6 * (1 - k) ** 3;
     }
-    if (leaving >= 0) leave = Math.min(1, leave + dt * 2.6);
     const pos = s + entry;
     xEl.dataset.haloF = clamp(pos, 0, Math.max(0, N - 1)).toFixed(3);
     const R = innerHeight * 0.62;
@@ -145,24 +132,15 @@ export function mountArticles(root: HTMLElement): () => void {
       const d = i - pos;
       const ang = clamp(d * 0.36, -1.7, 1.7); // 一格约 20°
       const y = Math.sin(ang) * R;
-      let z = (Math.cos(ang) - 1) * R;
+      const z = (Math.cos(ang) - 1) * R;
       const x = y * 0.2493; // 沿 14° 往右下
       let a = Math.max(0, Math.cos(ang)) ** 1.6;
       const sc = 1 - Math.min(Math.abs(d), 3) * 0.1;
       let blur = Math.min(8, Math.abs(d) * 1.8);
-      let spread = 0;
-      if (leaving >= 0 && i !== leaving) {
-        const e = leave * leave;
-        z -= 900 * e;
-        spread = Math.sign(d || 1) * 260 * e;
-        a *= 1 - e;
-        blur += 6 * e;
-      }
       hk[i] += ((i === hov && i !== focus ? 1 : 0) - hk[i]) * (1 - Math.exp(-dt * 10));
       blur *= 1 - hk[i] * 0.6;
       a = Math.min(1, a * (1 + hk[i] * 0.35));
-      if (leaving >= 0 && i === leaving) blur = 0;
-      li.style.transform = `translate3d(${x}px, ${y + spread}px, ${z}px) rotateX(${-ang}rad) scale(${sc})`;
+      li.style.transform = `translate3d(${x}px, ${y}px, ${z}px) rotateX(${-ang}rad) scale(${sc})`;
       li.style.opacity = a.toFixed(3);
       li.style.filter = blur > 0.2 ? `blur(${blur.toFixed(1)}px)` : '';
       (li.firstElementChild as HTMLElement).style.pointerEvents = Math.abs(d) < 2.5 ? '' : 'none';

@@ -1,3 +1,5 @@
+import { playFx } from './sound';
+
 /** 造物（抽屉行）：同步把立方体锚点放到第一行通道上，并处理抽屉展开与临界阻尼追踪 */
 export function mountProjects(root: HTMLElement): () => void {
   const ac = new AbortController();
@@ -16,6 +18,7 @@ export function mountProjects(root: HTMLElement): () => void {
       'click',
       () => {
         const open = !row.classList.contains('open');
+        playFx(open ? 'tap' : 'back', { gain: open ? 0.92 : 0.84, jitter: 0.012 });
         rows.forEach((r) => {
           r.classList.remove('open');
           r.querySelector('.dr-head')!.setAttribute('aria-expanded', 'false');

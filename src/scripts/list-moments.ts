@@ -4,7 +4,7 @@ import { whenBooted } from './booted';
 export function mountMoments(root: HTMLElement): () => void {
   const ac = new AbortController();
   const sig = { signal: ac.signal };
-  document.body.dataset.scrollPan = '0.2';
+  document.body.dataset.scrollPan = '0';
 
   const world = root.querySelector<HTMLElement>('.tl-world')!;
   const line = root.querySelector<HTMLElement>('.tl-line')!;
@@ -103,6 +103,10 @@ export function mountMoments(root: HTMLElement): () => void {
     cam = Math.max(-camMax, Math.min(camMax, cam));
     world.style.transform = `translate3d(${-s * C}px, ${-s * S - cam}px, 0)`;
     xEl.style.transform = `translateY(${(-cam).toFixed(1)}px)`;
+    // 让地面流光与三层细雨顺着 14° 时间轴的滚动方向产生视差位移
+    const h = Math.max(innerHeight, 1);
+    document.body.dataset.panX = (((s * C) / h) * 0.72).toFixed(4);
+    document.body.dataset.panY = (-(((s * S + cam) / h) * 0.72)).toFixed(4);
 
     // 进场：线从接近当前焦点左侧（-120px）起势，避免在大屏上白白空等 ~400ms 才摸到第一条
     const el = Number.isFinite(t0) ? Math.max(0, (now - t0) / 1000) : 0;
@@ -163,5 +167,7 @@ export function mountMoments(root: HTMLElement): () => void {
     ro.disconnect();
     ac.abort();
     delete document.body.dataset.scrollPan;
+    delete document.body.dataset.panX;
+    delete document.body.dataset.panY;
   };
 }

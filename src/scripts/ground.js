@@ -55,18 +55,35 @@ void main(){
     float st = smoothstep(0.72, 0.96, s1) * 0.8 + smoothstep(0.78, 0.98, s2) * 0.5;
     v = mix(v, 1.0, st * 0.55 * gust * uPlace.x);
   }
-  // 闪念 · 细雨：偏 14° 从下往上升的短线，稀、特别慢（一滴走完一屏 20–30 秒）；亮头在上，尾巴往下淡
-  // 每列的有无、速度、相位各取一个散列（不再共用一个），每一趟再单独掷一次有没有这一滴 → 雨是匀的，不成批
+  // 闪念 · 细雨：偏 14° 从下往上升的短线，稀、慢；亮头在上，尾巴往下淡。
+  // 与造物星尘一样分三层远近（远：短/暗/慢/视差小，近：长/亮/快/视差大），随 uPan 滚动产生视差。
   if (uPlace.y > 0.001) {
-    float x = uv0.x + uv0.y * 0.2493;
-    float col = floor(x * 80.0);
-    float on = step(h12(vec2(col, 3.7)), 0.25);
-    float P = uv0.y * 0.55 - t * (0.018 + h12(vec2(col, 9.1)) * 0.01) + h12(vec2(col, 17.3)) * 7.0;
-    float p = fract(P);
-    float drop = step(h12(vec2(col, floor(P) + 40.0)), 0.45);
-    float dash = smoothstep(0.0, 0.07, p) * (1.0 - smoothstep(0.07, 0.078, p));
-    float lane = 1.0 - smoothstep(0.0, 0.35, abs(fract(x * 80.0) - 0.5));
-    v = mix(v, 1.0, dash * lane * on * drop * uPlace.y * 0.9);
+    float rain = 0.0;
+    for (int l = 0; l < 3; l++) {
+      float fl = float(l);
+      float par = mix(0.25, 1.0, fl * 0.5);
+      float cols = fl < 0.5 ? 115.0 : fl < 1.5 ? 80.0 : 50.0;
+      float onPr = fl < 0.5 ? 0.18 : fl < 1.5 ? 0.15 : 0.12;
+      float drPr = fl < 0.5 ? 0.42 : fl < 1.5 ? 0.42 : 0.38;
+      float vSc = fl < 0.5 ? 0.85 : fl < 1.5 ? 0.58 : 0.38;
+      float len = fl < 0.5 ? 0.052 : fl < 1.5 ? 0.075 : 0.095;
+      float sp0 = fl < 0.5 ? 0.011 : fl < 1.5 ? 0.020 : 0.034;
+      float sp1 = fl < 0.5 ? 0.006 : fl < 1.5 ? 0.010 : 0.014;
+      float lw = fl < 0.5 ? 0.42 : fl < 1.5 ? 0.35 : 0.28;
+      float br = fl < 0.5 ? 0.38 : fl < 1.5 ? 0.68 : 0.96;
+
+      vec2 ruv = uv0 + uPan * par + vec2(fl * 13.7, fl * 7.3);
+      float x = ruv.x + ruv.y * 0.2493;
+      float col = floor(x * cols);
+      float on = step(h12(vec2(col, 3.7 + fl * 19.0)), onPr);
+      float P = ruv.y * vSc - t * (sp0 + h12(vec2(col, 9.1 + fl * 19.0)) * sp1) + h12(vec2(col, 17.3 + fl * 19.0)) * 7.0;
+      float p = fract(P);
+      float drop = step(h12(vec2(col, floor(P) + 40.0 + fl * 31.0)), drPr);
+      float dash = smoothstep(0.0, len, p) * (1.0 - smoothstep(len, len + 0.009, p));
+      float lane = 1.0 - smoothstep(0.0, lw, abs(fract(x * cols) - 0.5));
+      rain = max(rain, dash * lane * on * drop * br);
+    }
+    v = mix(v, 1.0, rain * uPlace.y * 0.92);
   }
   // 造物 · 星尘（照原站 wander/weather.js 的星）：一格亮芯 + 十字四邻的余光，近的再大一圈；
   // 三层远近：远的小、暗、慢、视差小，近的大、亮、快；只很慢地呼吸，不闪。

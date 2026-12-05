@@ -56,6 +56,7 @@ html.booted #view:not(.in):not(.out) { opacity: 0; visibility: hidden; transitio
 #view.out { opacity: 0; filter: blur(3px); transform: translateY(-6px); }
 #view.in { animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 body[data-place='home'] #view.in,
+body[data-place='lost'] #view.in,
 #view.in:has([data-list]) { animation: none; }
 @keyframes rise { from { opacity: 0; filter: blur(4px); transform: translateY(10px); } }
 .x { display: block; pointer-events: none; }
@@ -343,7 +344,7 @@ a:hover .tag { color: var(--ink); border-color: var(--ink-3); }
 .pj a:hover .pj-t { transform: translateX(6px); }
 .pjs:has(a:hover) .pj:not(:has(a:hover)) { opacity: 0.36; }
 /* 直接写在地面上的字：身后一圈很淡的底色晕，地面亮起来的地方也读得清 */
-#crumb, .door-m, .outs, .lh p, .ar-date, .ar-t, .ar-d, .ar-len, .mo-cap, .mo--txt, .pj-lead, .pj-t, .pj-d { text-shadow: 0 0 14px color-mix(in srgb, var(--rm-bg) 84%, transparent), 0 0 4px color-mix(in srgb, var(--rm-bg) 64%, transparent); }
+#crumb, .door-m, .outs, .lh p, .ar-date, .ar-t, .ar-d, .ar-len, .mo-cap, .mo--txt, .pj-lead, .pj-t, .pj-d, .lost-code, .lost-line, .lost-back { text-shadow: 0 0 14px color-mix(in srgb, var(--rm-bg) 84%, transparent), 0 0 4px color-mix(in srgb, var(--rm-bg) 64%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   .mo { translate: none; }
   body,
@@ -368,6 +369,7 @@ a:hover .tag { color: var(--ink); border-color: var(--ink-3); }
   .pj-d,
   .pj-slot::before,
   .gate-t,
+  .lost-back,
   #boot-hud,
   .boot-skip {
     transition: none !important;
@@ -388,6 +390,9 @@ a:hover .tag { color: var(--ink); border-color: var(--ink-3); }
   html.booted #view.in .home .door-t,
   html.booted #view.in .home .door-m,
   html.booted #view.in .home .outs,
+  html.booted #view.in .lost .lost-code,
+  html.booted #view.in .lost .lost-line,
+  html.booted #view.in .lost .lost-back,
   html.booted #ts .ts-star,
   html.booted #crumb {
     animation: none !important;
@@ -451,11 +456,61 @@ a:hover .tag { color: var(--ink); border-color: var(--ink-3); }
 .gate-door:focus-visible { outline-offset: 8px; }
 .gate-white { position: fixed; inset: 0; z-index: 90; background: #fff; opacity: 0; pointer-events: none; }
 
-/* ── 404 ── */
-.lost { min-height: 100vh; display: grid; place-items: center; }
-.lost .pane { align-items: center; padding: 40px 56px; text-align: center; height: auto; }
-.lost h1 { margin: 1em 0; font-size: 16px; font-weight: 400; }
-.lost a { padding: 4px 2px; margin: -4px -2px; border-bottom: 1px solid var(--hair); font-size: 14px; }
+/* ── 404：只留 404、一句文案与文字返回链接 ── */
+.lost {
+  min-height: 100vh;
+  padding: 96px 24px 116px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.lost-code {
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(48px, 5.6vw, 72px);
+  line-height: 1;
+  letter-spacing: 0.14em;
+  padding-left: 0.14em;
+  color: var(--ink);
+}
+.lost-line {
+  margin: 22px 0 0;
+  max-width: 30em;
+  font-size: clamp(15px, 1.2vw, 16.5px);
+  line-height: 1.9;
+  letter-spacing: 0.12em;
+  padding-left: 0.12em;
+  color: var(--ink-2);
+}
+.lost-back {
+  margin-top: 34px;
+  padding: 6px 2px 5px;
+  padding-left: calc(2px + 0.22em);
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: 0.22em;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--hair);
+  transition: color 0.35s, border-color 0.35s, letter-spacing 0.55s cubic-bezier(0.2, 0.7, 0.2, 1), padding-left 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.lost-back:hover,
+.lost-back:focus-visible {
+  color: var(--ink);
+  border-color: var(--ink-2);
+  letter-spacing: 0.3em;
+  padding-left: calc(2px + 0.3em);
+}
+html.booted #view.in .lost .lost-code {
+  animation: home-title 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.06s backwards;
+}
+html.booted #view.in .lost .lost-line {
+  animation: home-outs 0.8s cubic-bezier(0.16, 1, 0.3, 1) 0.2s backwards;
+}
+html.booted #view.in .lost .lost-back {
+  animation: home-outs 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.34s backwards;
+}
 
 /* ── 窄屏 ── */
 @media (max-width: 760px) {
@@ -500,6 +555,10 @@ a:hover .tag { color: var(--ink); border-color: var(--ink-3); }
   .gal { margin: 0 -8px 28px; }
   .prose { font-size: calc(16px * var(--read-scale, 1)); }
   #crumb { left: 18px; top: 20px; }
+  .lost { padding: 88px 20px 112px; }
+  .lost-code { font-size: clamp(44px, 13vw, 60px); }
+  .lost-line { margin-top: 18px; font-size: 15px; letter-spacing: 0.1em; padding-left: 0.1em; }
+  .lost-back { margin-top: 30px; }
 }
 @media (max-width: 760px) and (max-height: 700px) {
   .name-wrap { top: 9vh; }

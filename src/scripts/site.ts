@@ -233,7 +233,7 @@ document.addEventListener('astro:before-preparation', (e) => {
     signal?: AbortSignal;
     loader: () => Promise<void>;
   };
-  const isBack = nav.direction === 'back' || !!nav.sourceElement?.closest?.('.read .back, .ts-dock-back');
+  const isBack = nav.direction === 'back' || !!nav.sourceElement?.closest?.('.read .back, .ts-dock-back, .lost-back');
   playFx(isBack ? 'back' : 'confirm');
 
   const seq = ++navSeq;
@@ -325,9 +325,9 @@ const haloCv = document.createElement('canvas');
 const haloCtx = haloCv.getContext('2d')!;
 const TINT: Record<Crys, number[]> = { ...Object.fromEntries(ORDER.map((k) => [k, SECS[k].tint])), nexus: [0.93, 0.9, 1.0] } as Record<Crys, number[]>;
 const MESHOF: Record<Crys, string> = { ...MESH, nexus: 'nexus' };
-type X = { x: number; y: number; s: number; a: number; glow: number; spin: number; seen: boolean };
+type X = { x: number; y: number; s: number; a: number; glow: number; spin: number; seen: boolean; el: Element | null; tx0: number; ty0: number };
 const XS = {} as Record<Crys, X>;
-for (const k of CRYS) XS[k] = { x: innerWidth / 2, y: innerHeight / 2, s: 0, a: 0, glow: 0, spin: 0, seen: false };
+for (const k of CRYS) XS[k] = { x: innerWidth / 2, y: innerHeight / 2, s: 0, a: 0, glow: 0, spin: 0, seen: false, el: null, tx0: 0, ty0: 0 };
 let slicePh = 0.4;
 
 /* 闪念：每张图取一个主色（缩成 16×16 按饱和度加权平均），悬停时它周围的地面染上这个色 */
@@ -389,7 +389,7 @@ let lastHoverEl: Element | null = null;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType === 'touch') return;
   const hit = (e.target as Element).closest?.(
-    'a.door[data-sec], a.sib, .pj > a, .ar > a, .mo, .wh-it.f > a, .tl-card, .dr-head, a.gate-door, .read .back',
+    'a.door[data-sec], a.sib, .pj > a, .ar > a, .mo, .wh-it.f > a, .tl-card, .dr-head, a.gate-door, .read .back, .lost-back',
   );
   if (!hit || hit === lastHoverEl) return;
   if (e.relatedTarget instanceof Node && hit.contains(e.relatedTarget)) return;
@@ -399,7 +399,7 @@ document.addEventListener('pointerover', (e) => {
     if (k && SEC_FX[k]) playFx(SEC_FX[k], { jitter: 0.012, pan: panOf(hit) });
   } else if (hit.matches('a.gate-door')) {
     playFx('hover', { jitter: 0.01, gain: 0.85, pan: 0 });
-  } else if (hit.matches('.read .back')) {
+  } else if (hit.matches('.read .back, .lost-back')) {
     playFx('hover', { jitter: 0.014, gain: 0.72, pan: -0.25 });
   } else {
     playFx('hover', { jitter: 0.016, gain: 0.62, pan: panOf(hit) });
@@ -793,7 +793,16 @@ function frame(now: number) {
         c.x = tx;
         c.y = ty;
         c.seen = true;
+      } else if (c.el === el && el.hasAttribute('data-x-lock')) {
+        // 同页镜头平滑移动（如闪念的 cam）：前馈叠加本帧锚点位移，杜绝晶体滞后脱离轴线
+        c.x += tx - c.tx0;
+        c.y += ty - c.ty0;
       }
+      c.el = el;
+      c.tx0 = tx;
+      c.ty0 = ty;
+    } else {
+      c.el = null;
     }
     // 主页首次加载完成后的进场错峰：三颗晶体顺着 14° 斜线依次凝结、微亮后落定
     let enterK = 1;
@@ -837,6 +846,17 @@ function frame(now: number) {
     const rot = gate
       ? euler(0.62 + Math.sin(xq * 0.23) * 0.22, sq + ph, 0.32 + Math.sin(xq * 0.17) * 0.18)
       : euler(0.35 + Math.sin(xq * 0.3 + ph) * 0.12, sq + ph, Math.sin(xq * 0.21 + ph) * 0.1);
+    // 锚点上写了 data-x-mask 的：把晶体实时屏幕位置与轮廓半径写到父容器的遮挡蒙版上（闪念时间线与挂线）
+    if (el?.hasAttribute('data-x-mask') && el.parentElement) {
+      const host = el.parentElement;
+      const hr = host.getBoundingClientRect();
+      const ma = c.a * (st.viewA * 0.6 + 0.4);
+      const m = ma > 0.04 ? Math.min(1, ma) : 0;
+      host.style.setProperty('--cx', `${(c.x - hr.left).toFixed(1)}px`);
+      host.style.setProperty('--cy', `${(c.y - hr.top).toFixed(1)}px`);
+      host.style.setProperty('--crx', `${(size * 0.92 * m).toFixed(1)}px`);
+      host.style.setProperty('--cry', `${(size * 1.12 * m).toFixed(1)}px`);
+    }
     // 锚点上写了 data-halo 的：身后落一层光（scripts/halo.ts），跟着晶体平滑后的位置走
     const hk = (el as HTMLElement | null)?.dataset.halo;
     if (hk && c.a > 0.01) halos.push({ kind: hk, x: c.x, y: c.y, s: size, a: c.a * st.viewA, glow: c.glow, p: (el as HTMLElement).dataset });
