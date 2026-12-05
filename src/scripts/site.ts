@@ -8,13 +8,25 @@
    开屏：地面从一格极粗的夜色里一级级解析出来，字最后站起来。
    ───────────────────────────────────────────────────────────── */
 import { createGround, bipyramid, shard, cubeClean, tesseractSlice, euler } from './ground.js';
-import { initSound, isSaveData, playFx, preloadCoreAudio, prefetchLoopsIdle, type FxId } from './sound';
+import {
+  initSound,
+  isSaveData,
+  playFx,
+  preloadCoreAudio,
+  prefetchLoopsIdle,
+  setAudioBackgroundYield,
+  throttleCoreAudioPreload,
+  type FxId,
+} from './sound';
 import { AVE_VOICE } from '../data/ave-voice';
 import { initToolstar, toolstarPage } from './toolstar';
 import { initAve, aveEnterRoute, aveRouteEnd } from './ave';
 import { initCursor } from './cursor';
 import { setFace, setMix, setFlipper, reapply } from './reality';
 import { paintHalos, type Halo } from './halo';
+import { mountArticles } from './list-articles';
+import { mountMoments } from './list-moments';
+import { mountProjects } from './list-projects';
 
 type Sec = 'articles' | 'moments' | 'projects';
 type Place = 'home' | 'list' | 'read' | 'lost' | 'find' | 'tag' | 'gate';
@@ -110,7 +122,11 @@ function aveFor(r: Route, first: boolean) {
   aveRouteEnd(!!href);
 }
 
-/* ── 换页 ── */
+/* ── 换页与三处同步挂载 ── */
+const PULSE_UP = [1, 2, 4, 7]; // 退场变粗：每拍 80ms，约 240ms 到达 7 级粗格
+const PULSE_DOWN = [7, 5, 3, 2, 1]; // 新页落定后逐级解析：每拍 85ms
+type PulseMode = 'idle' | 'up' | 'hold' | 'down';
+
 let view = document.getElementById('view')!;
 let route = parse();
 const st = {
@@ -120,50 +136,144 @@ const st = {
   gain: 1,
   gainT: 1,
   coarse: 1,
-  pulse: -1,
   boot: -1,
   veil: 0,
   hot: [0, 0, 0],
   place: [0, 0, 0],
   day: night ? 0 : 1,
 };
+let pulseMode: PulseMode = 'idle';
+let pulseHold = false;
+let pulseIdx = 0;
+let pulseStepAt = 0;
+let navSeq = 0;
+let navPending = false;
+let navSecHint: Sec | null = null;
+let unmountList: (() => void) | null = null;
 let first = true;
 let mounted: Element | null = null;
+const mqReduce = matchMedia('(prefers-reduced-motion: reduce)');
+
+function startPulse(hold: boolean) {
+  if (mqReduce.matches) return;
+  pulseHold = hold;
+  const now = performance.now();
+  if (pulseMode === 'idle' || pulseMode === 'down') {
+    const idx = PULSE_UP.findIndex((v) => v >= st.coarse);
+    pulseIdx = idx >= 0 ? idx : 0;
+    pulseMode = 'up';
+    pulseStepAt = now;
+  }
+}
+
+function releasePulse() {
+  pulseHold = false;
+  if (pulseMode === 'hold') {
+    pulseMode = 'down';
+    pulseIdx = 0;
+    pulseStepAt = performance.now();
+  }
+}
+
+/** 仅按目标路径预判地面平移与元素倾向，弱网等待时地面已先滑向目的地 */
+function routeHint(pathname: string): { k?: Sec; pan: [number, number]; gain: number } | null {
+  const p = pathname.replace(/\/+$/, '') || '/';
+  if (p === '/') return { pan: [0, 0], gain: 1 };
+  if (p === '/gate') return { pan: [-1.3, 1.5], gain: 0.95 };
+  if (p === '/find' || p.startsWith('/tags/')) return { pan: [1.6, 1.1], gain: 0.75 };
+  const m = p.match(/^\/(articles|moments|projects)(?:\/(.+))?$/);
+  if (!m) return null;
+  const k = m[1] as Sec;
+  if (!m[2]) return { k, pan: SECS[k].pan, gain: 0.66 };
+  return { k, pan: [SECS[k].pan[0] + 0.25, SECS[k].pan[1] + 0.55], gain: 0.85 };
+}
+
+function mountList() {
+  unmountList?.();
+  unmountList = null;
+  const el = view.querySelector<HTMLElement>('[data-list]');
+  if (!el) return;
+  const kind = el.dataset.list;
+  if (kind === 'articles') unmountList = mountArticles(el);
+  else if (kind === 'moments') unmountList = mountMoments(el);
+  else if (kind === 'projects') unmountList = mountProjects(el);
+}
+
 function mount() {
   // astro:page-load 首次进站也会发一次：已经装过的这页不再装
   if (mounted === document.getElementById('view')) return;
   route = parse();
   view = document.getElementById('view')!;
   mounted = view;
+  navPending = false;
+  navSecHint = null;
+  setAudioBackgroundYield(false);
   applyFace();
   for (const img of view.querySelectorAll<HTMLImageElement>('[data-tone] img')) toneOf(img);
   toolstarPage();
   findHere();
+  // 三处名录先同步排布首帧，再切出 .in，避免 swap 后裸露未初始化 DOM
+  mountList();
   view.classList.remove('out');
   void view.offsetWidth;
   view.classList.add('in');
   st.panT = route.pan;
   st.gainT = route.gain;
+  releasePulse();
   aveFor(route, first);
   first = false;
 }
-const mqReduce = matchMedia('(prefers-reduced-motion: reduce)');
-// 点下去：字先退、地面开始变粗；新页拿到并且退场演完（300ms）才换
+
+// 点下去：字先退、地面变粗并先滑向目标处；弱网时停在粗格阶等待，新页拿到并退场演完（280ms）才换
 document.addEventListener('astro:before-preparation', (e) => {
-  const nav = e as Event & { sourceElement?: Element; direction?: string };
+  const nav = e as Event & {
+    sourceElement?: Element;
+    direction?: string;
+    to?: URL;
+    signal?: AbortSignal;
+    loader: () => Promise<void>;
+  };
   const isBack = nav.direction === 'back' || !!nav.sourceElement?.closest?.('.read .back, .ts-dock-back');
   playFx(isBack ? 'back' : 'confirm');
+
+  const seq = ++navSeq;
+  navPending = true;
+  setAudioBackgroundYield(true);
+
+  const hint = nav.to ? routeHint(nav.to.pathname) : null;
+  if (hint) {
+    navSecHint = hint.k ?? null;
+    st.panT = hint.pan;
+    st.gainT = hint.gain;
+  }
+
+  const rollback = () => {
+    if (seq !== navSeq) return;
+    navPending = false;
+    navSecHint = null;
+    st.panT = route.pan;
+    st.gainT = route.gain;
+    setAudioBackgroundYield(false);
+    releasePulse();
+    view.classList.remove('out');
+    view.classList.add('in');
+  };
+  nav.signal?.addEventListener('abort', rollback, { once: true });
+
   if (mqReduce.matches) return;
-  st.pulse = performance.now();
+  startPulse(true);
   view.classList.remove('in');
   view.classList.add('out');
-  const load = e.loader;
-  e.loader = async () => {
-    await Promise.all([load(), new Promise((r) => setTimeout(r, 300))]);
+  const load = nav.loader;
+  nav.loader = async () => {
+    await Promise.all([load(), new Promise((r) => setTimeout(r, 280))]);
+    if (e.defaultPrevented) rollback();
   };
 });
 // 换页时 Astro 会把 <html> 的属性整个换成新页的：面、开屏标记、工具栏开着、字号 / 行距、强调色令牌都要带过去
 document.addEventListener('astro:before-swap', (e) => {
+  unmountList?.();
+  unmountList = null;
   const nd = e.newDocument.documentElement;
   for (const a of [...nd.attributes]) if (a.name.startsWith('data-')) nd.removeAttribute(a.name);
   for (const a of [...html.attributes]) if (a.name.startsWith('data-')) nd.setAttribute(a.name, a.value);
@@ -184,8 +294,8 @@ setFlipper(() => {
     setFace(night ? 'dream' : 'wake');
     return;
   }
-  st.pulse = performance.now();
-  setTimeout(() => setFace(night ? 'dream' : 'wake'), 900);
+  startPulse(false);
+  setTimeout(() => setFace(night ? 'dream' : 'wake'), 800);
 });
 
 /* ── 画布 ── */
@@ -326,7 +436,6 @@ const BOOT_STEP_MS = 130;
 const BOOT_FINISH_MS = 115;
 const BOOT_MAX_WAIT_MS = 18000; // 弱网或个别资源异常时的兜底上限（加载中可随时跳过）
 const BOOT_SKIP_DELAY_MS = 850; // 加载超过此时长仍未就绪再淡入跳过按钮，避免秒开时闪一下
-const PULSE = [1, 2, 4, 7, 7, 5, 3, 2, 1]; // 换页：每拍 100ms 一级
 const t0 = performance.now();
 st.boot = t0;
 let bootIdx = 0;
@@ -367,13 +476,56 @@ function setBootSkippable(show: boolean) {
   bootSkip.setAttribute('aria-hidden', show ? 'false' : 'true');
 }
 
+let warmScheduled = false;
+const prefetchedPaths = new Set<string>();
+function prefetchPath(path: string) {
+  if (prefetchedPaths.has(path) || location.pathname === path) return;
+  prefetchedPaths.add(path);
+  const link = document.createElement('link');
+  link.rel = 'prefetch';
+  link.href = path;
+  document.head.append(link);
+}
+
+/** 开屏后轻量预热：先预取三处入口 HTML（共 ~25 KB），再在闲时逐包预热剩余 Noto Serif SC 500 字体切片 */
+function warmSectionsAndFonts() {
+  if (warmScheduled || isSaveData()) return;
+  warmScheduled = true;
+  setTimeout(() => {
+    for (const sec of ORDER) prefetchPath(`/${sec}/`);
+  }, 180);
+
+  const warmFonts = async () => {
+    if (!document.fonts) return;
+    const unloaded = [...document.fonts].filter(
+      (f) => f.family.replace(/['"]/g, '') === 'Noto Serif SC' && f.weight === '500' && f.status === 'unloaded',
+    );
+    for (const face of unloaded) {
+      while (navPending) await new Promise((r) => setTimeout(r, 150));
+      try {
+        await face.load();
+      } catch {
+        /* 单包失败不影响其余 */
+      }
+    }
+  };
+  const ric = (
+    window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    }
+  ).requestIdleCallback;
+  if (ric) ric(() => void warmFonts(), { timeout: 2200 });
+  else setTimeout(() => void warmFonts(), 900);
+}
+
 function finishBoot(now: number, skipped = false) {
   if (st.boot < 0) return;
   st.boot = -1;
   st.coarse = 1;
   st.veil = 1;
   bootDoneAt = now;
-  if (!skipped) {
+  if (skipped) throttleCoreAudioPreload();
+  else {
     bootDisp = 1;
     renderBootHud(1);
   }
@@ -385,6 +537,7 @@ function finishBoot(now: number, skipped = false) {
   }
   html.classList.remove('booting');
   html.classList.add('booted');
+  warmSectionsAndFonts();
   prefetchLoopsIdle(night ? 'dream' : 'wake');
 }
 
@@ -551,21 +704,50 @@ function frame(now: number) {
       location.href = doorHref;
       doorHref = '';
     }
-  } else if (st.pulse > 0) {
-    if (reduced) st.pulse = -1;
-    else {
-      const i = Math.floor((now - st.pulse) / 100);
-      if (i >= PULSE.length) st.pulse = -1;
-      else st.coarse = PULSE[i];
+  } else if (pulseMode !== 'idle') {
+    if (reduced) {
+      pulseMode = 'idle';
+      pulseHold = false;
+      st.coarse = 1;
+    } else if (pulseMode === 'up') {
+      if (now - pulseStepAt >= 80) {
+        pulseStepAt = now;
+        if (pulseIdx < PULSE_UP.length - 1) pulseIdx++;
+        else if (pulseHold) pulseMode = 'hold';
+        else {
+          pulseMode = 'down';
+          pulseIdx = 0;
+        }
+      }
+      st.coarse = PULSE_UP[Math.min(pulseIdx, PULSE_UP.length - 1)];
+    } else if (pulseMode === 'hold') {
+      st.coarse = PULSE_UP[PULSE_UP.length - 1];
+      if (!pulseHold) {
+        pulseMode = 'down';
+        pulseIdx = 0;
+        pulseStepAt = now;
+      }
+    } else {
+      if (now - pulseStepAt >= 85) {
+        pulseStepAt = now;
+        pulseIdx++;
+      }
+      if (pulseIdx >= PULSE_DOWN.length) {
+        pulseMode = 'idle';
+        st.coarse = 1;
+      } else {
+        st.coarse = PULSE_DOWN[pulseIdx];
+      }
     }
   }
   const shown = view.classList.contains('in') && st.boot < 0 ? 1 : 0;
   st.viewA += (shown - st.viewA) * k(shown ? 5 : 14);
 
-  // 三处的地面元素：名录 / 阅读里是那一处的；主页上悬停哪扇门，那一处的就先漫出来一点
+  // 三处的地面元素：名录 / 阅读里是那一处的；主页上悬停哪扇门或正在去哪一处，那一处的就先漫出来一点
   const hoverDoor = route.place === 'home' ? view.querySelector<HTMLElement>('.door:hover')?.dataset.sec : null;
   ORDER.forEach((s, i) => {
-    const want = route.k === s ? 1 : hoverDoor === s ? 0.7 : 0;
+    const activeSec = navSecHint ?? route.k;
+    const want = activeSec === s ? (navSecHint ? 0.85 : 1) : hoverDoor === s ? 0.7 : 0;
     st.place[i] += (want - st.place[i]) * k(2.5);
   });
 

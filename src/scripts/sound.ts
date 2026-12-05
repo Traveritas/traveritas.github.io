@@ -109,6 +109,7 @@ export function isSaveData(): boolean {
 function fetchRaw(
   src: string,
   onBytes?: (loaded: number, total: number) => void,
+  priority?: 'low' | 'auto',
 ): Promise<ArrayBuffer | null> {
   const cached = rawAudio.get(src);
   if (cached) {
@@ -123,7 +124,8 @@ function fetchRaw(
     });
   }
   const p = (async () => {
-    const res = await fetch(src);
+    const init = priority ? ({ priority } as RequestInit) : undefined;
+    const res = await fetch(src, init);
     if (!res.ok) throw new Error(`${src}: HTTP ${res.status}`);
     const total = Number(res.headers.get('content-length')) || 0;
     if (onBytes && res.body?.getReader) {
@@ -168,10 +170,34 @@ function fetchRaw(
 
 let corePreloadPromise: Promise<void> | null = null;
 let loopsIdleScheduled = false;
+let bgPaused = false;
+let bgWaiters: (() => void)[] = [];
+let coreThrottled = false;
+
+function waitIfBgPaused(): Promise<void> {
+  if (!bgPaused) return Promise.resolve();
+  return new Promise((res) => bgWaiters.push(res));
+}
+
+/** 站内导航进行中暂缓派发新的后台音频预取，避免大体积 mp3 与路由资源争抢带宽 */
+export function setAudioBackgroundYield(paused: boolean): void {
+  if (bgPaused === paused) return;
+  bgPaused = paused;
+  if (!paused && bgWaiters.length) {
+    const list = bgWaiters;
+    bgWaiters = [];
+    for (const res of list) res();
+  }
+}
+
+/** 用户点击开屏「跳过」后，把剩余核心音频后台拉取降为单路低优先级，避免堵住后续导航 */
+export function throttleCoreAudioPreload(): void {
+  coreThrottled = true;
+}
 
 /** 开屏核心音频预载：当前面 BGM open + 全部交互音效 FX + 全部 Ave 人声（约 1.3–1.5 MB）。
     仅拉取字节进内存缓存（不建 AudioContext、不触碰自动播放策略），提供真实字节级进度；
-    点跳过后不中止，继续在后台静默拉完。省流模式直接跳过。 */
+    点跳过后降为单路低优先级继续拉完。省流模式直接跳过。 */
 export function preloadCoreAudio(
   face: Reality,
   voiceSrcs: readonly string[],
@@ -214,20 +240,27 @@ export function preloadCoreAudio(
   };
 
   let cursor = 0;
-  const worker = async () => {
+  const worker = async (id: number) => {
     while (cursor < items.length) {
+      if (coreThrottled && id > 0) break;
+      if (coreThrottled) await waitIfBgPaused();
+      if (cursor >= items.length) break;
       const it = items[cursor++];
-      await fetchRaw(it.src, (loaded, total) => {
-        if (total > 0) it.total = total;
-        it.loaded = loaded;
-        emit();
-      });
+      await fetchRaw(
+        it.src,
+        (loaded, total) => {
+          if (total > 0) it.total = total;
+          it.loaded = loaded;
+          emit();
+        },
+        coreThrottled ? 'low' : undefined,
+      );
       it.loaded = it.total;
       emit();
     }
   };
 
-  const workers = Array.from({ length: Math.min(4, items.length) }, () => worker());
+  const workers = Array.from({ length: Math.min(4, items.length) }, (_, id) => worker(id));
   corePreloadPromise = Promise.all(workers).then(() => {
     highWater = 1;
     onProgress?.(1);
@@ -235,7 +268,7 @@ export function preloadCoreAudio(
   return corePreloadPromise;
 }
 
-/** 进站后闲时静默预取两态 loop 字节（先当前面、再另一面），省流模式跳过。 */
+/** 进站后闲时静默预取两态 loop 字节（先当前面、再另一面），低优先级且导航时让路；省流模式跳过。 */
 export function prefetchLoopsIdle(face: Reality): void {
   if (loopsIdleScheduled || isSaveData()) return;
   loopsIdleScheduled = true;
@@ -244,7 +277,8 @@ export function prefetchLoopsIdle(face: Reality): void {
     if (corePreloadPromise) await corePreloadPromise;
     for (const f of order) {
       if (buf(f, 'loop')) continue;
-      await fetchRaw(url(`${f}-loop`));
+      await waitIfBgPaused();
+      await fetchRaw(url(`${f}-loop`), undefined, 'low');
     }
   };
   const ric = (
@@ -252,8 +286,8 @@ export function prefetchLoopsIdle(face: Reality): void {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
     }
   ).requestIdleCallback;
-  if (ric) ric(() => void start(), { timeout: 2500 });
-  else setTimeout(() => void start(), 1500);
+  if (ric) ric(() => void start(), { timeout: 4200 });
+  else setTimeout(() => void start(), 3000);
 }
 
 let openSrc: AudioBufferSourceNode | null = null;
