@@ -176,31 +176,53 @@ void main(){
   float sk = texture(uF, clamp(cuv, vec2(0.0), vec2(1.0))).b;
   pix = mix(pix + starC * sk * 0.9, pix * (1.0 - 0.32 * sk) + vec3(-0.02, 0.0, 0.03) * sk, uDay);
   vec3 col = pix;
-  // 玻璃：同一张纹理的双线性读法
+  // 玻璃：同一张纹理的双线性读法（外沿极轻浮空柔影 + 内沿切边微折射 + 方向性倒角高光）
   for (int i = 0; i < 12; i++){
     if (i >= uN) break;
     vec4 R = uR[i]; vec4 S = uRs[i];
     vec2 c = R.xy + R.zw * 0.5;
     float d = sdBox(ys - c, R.zw * 0.5, S.x);
+    if (d > 18.0 * uDpr) continue;
+    // 外沿贴地柔影：让玻璃板微微浮离像素地面（纯解析 SDF，无额外纹理采样）
+    if (d > 0.0) {
+      float dSh = sdBox(ys - c - vec2(0.0, 3.0 * uDpr), R.zw * 0.5, S.x);
+      float sh = exp(-max(dSh, 0.0) / (8.5 * uDpr)) * smoothstep(0.0, 1.5 * uDpr, d) * S.y;
+      col = mix(col * (1.0 - sh * 0.34), mix(col, col * vec3(0.84, 0.84, 0.90), sh * 0.34), uDay);
+    }
     if (d > 2.0 * uDpr) continue;
     float inside = 1.0 - smoothstep(-0.5, 0.5, d);
-    // 玻璃里：平滑值，略微压低起伏，往底色靠一点（为了字）
-    vec2 suv = fc / (uCell * uGrid);
-    float sv = dec(texture(uF, suv));
-    vec3 clear = ramp(sv * 0.6 + 0.1);
-    vec3 base = mix(uP[0] * 0.92, vec3(0.975, 0.97, 0.985), uDay);
-    clear = mix(clear, base, S.z);
-    // 玻璃后面的星：同一张纹理平滑地读，变成一点柔光，压淡一半
-    float ss = texture(uF, suv).b;
-    clear = mix(clear + starC * ss * 0.45, clear * (1.0 - 0.15 * ss), uDay);
-    // 边：顶沿一道亮、底沿一道暗（发丝线，按法向）
-    float edge = 1.0 - smoothstep(0.0, 1.0 * uDpr, abs(d + 0.5 * uDpr));
-    float ny = (ys.y - c.y) / max(R.w * 0.5, 1.0);
-    vec3 rim = mix(vec3(1.0, 0.98, 1.0) * mix(0.75, 1.0, uDay), uP[0] * 0.7, smoothstep(-0.6, 0.9, ny));
-    vec3 g = mix(clear, rim, edge * mix(0.55, 0.85, uDay));
-    // 内沿一圈很窄的亮（玻璃厚度）
-    float lip = (1.0 - smoothstep(0.0, 6.0 * uDpr, -d)) * inside * (1.0 - smoothstep(-0.2, 0.4, ny));
-    g += uP[3] * lip * 0.05;
+    vec2 rel = (ys - c) / max(R.zw * 0.5, vec2(1.0));
+    // 玻璃内沿切边微折射：越近边界光线微折，做出真实厚度
+    float rimBand = 1.0 - smoothstep(0.0, 20.0 * uDpr, -d);
+    vec2 bevelN = normalize(rel + vec2(1e-5));
+    vec2 refractOff = vec2(bevelN.x, -bevelN.y) * rimBand * 0.0085;
+    vec2 suv = clamp(fc / (uCell * uGrid) + refractOff, vec2(0.0), vec2(1.0));
+    vec4 fSample = texture(uF, suv);
+    float sv = dec(fSample);
+    // 玻璃里：平滑透出底层流光，同时守住正文可读性（不再压成死黑/纯白纸板）
+    vec3 flowCol = ramp(sv * 0.78 + 0.06);
+    vec3 base = mix(uP[0] * 0.88 + vec3(0.008, 0.006, 0.018), vec3(0.952, 0.948, 0.972), uDay);
+    float fill = mix(S.z * 0.80, S.z * 0.76, uDay);
+    vec3 clear = mix(flowCol, base, clamp(fill, 0.0, 0.92));
+    // 14° 斜向极轻表面光泽（左上轻亮，右下沉静）
+    float diag = clamp(0.5 - (rel.x * 0.42 + rel.y * 0.58) * 0.65, 0.0, 1.0);
+    vec3 sheenCol = mix(mix(uP[3], vec3(0.86, 0.90, 1.0), 0.35), vec3(1.0, 0.99, 1.0), uDay);
+    clear += sheenCol * pow(diag, 2.2) * mix(0.055, 0.045, uDay);
+    // 玻璃后面的星：复用本次采样，平滑成柔光
+    float ss = fSample.b;
+    clear = mix(clear + starC * ss * 0.48, clear * (1.0 - 0.16 * ss), uDay);
+    // 方向性玻璃倒角（左上迎光轻拂、右下背光收静，避免塑料内发光感）
+    float lit = clamp(0.45 - (rel.x * 0.38 + rel.y * 0.62) * 0.85, 0.0, 1.0);
+    float innerGlow = (1.0 - smoothstep(0.0, 9.0 * uDpr, -d)) * inside;
+    float bevelHi = (1.0 - smoothstep(0.0, 1.6 * uDpr, -d)) * inside;
+    clear += mix(uP[3] * (0.015 + 0.05 * lit), vec3(1.0) * (0.02 + 0.08 * lit), uDay) * innerGlow;
+    clear += mix(vec3(0.95, 0.93, 1.0), vec3(1.0), uDay) * bevelHi * (0.03 + 0.11 * lit);
+    // 外沿发丝棱：随受光方向平滑流转，不再等亮死硬
+    float edge = 1.0 - smoothstep(0.0, 1.0 * uDpr, abs(d + 0.4 * uDpr));
+    vec3 rimHi = mix(vec3(0.92, 0.89, 1.0), vec3(1.0, 1.0, 1.0), uDay);
+    vec3 rimLo = mix(uP[1] * 0.82, vec3(0.56, 0.55, 0.68), uDay);
+    vec3 rim = mix(rimLo, rimHi, smoothstep(0.18, 0.92, lit));
+    vec3 g = mix(clear, rim, edge * mix(0.24 + 0.42 * lit, 0.40 + 0.42 * lit, uDay));
     col = mix(col, g, max(inside, edge) * S.y);
   }
   // 染：保留原来的明暗，只把色相换成那张图的（底子暗的地方几乎看不出，亮纹上才显）
@@ -249,40 +271,70 @@ out vec4 o;
 void main(){
   vec3 n = normalize(cross(dFdx(vP), dFdy(vP)));
   if (n.z < 0.0) n = -n;
+  // 光学内部法线：保留切面锐利转折，同时引入面内连续厚度与光线梯度，打破纯色贴纸感
+  vec3 np = normalize(n + vP * 0.24);
   vec2 fc = gl_FragCoord.xy;
   // 晶体是一枚放大镜：里面的地面放大、平滑（同一张纹理的双线性读法）
-  vec2 lens = uCtr.xy + (fc - uCtr.xy) * 0.5;
+  vec2 lens = uCtr.xy + (fc - uCtr.xy) * 0.46;
   vec2 base = lens / (uCell * uGrid);
-  float fr = pow(1.0 - abs(n.z), 2.0);
-  // 色散只在掠射的面上出现：越斜，R / B 分得越开
-  vec2 off = n.xy * (0.025 + 0.05 * fr);
-  float sep = 0.12 + 0.5 * fr;
-  float vr = dec(texture(uF, base + off * (1.0 + sep)));
-  float vg = dec(texture(uF, base + off));
-  float vb = dec(texture(uF, base + off * (1.0 - sep)));
-  vec3 c = vec3(ramp(vr).r, ramp(vg).g, ramp(vb).b);
-  // 透：身子里基本是放大后的地面本身，只提一点亮
-  // 昼：底子本来就亮，玻璃要往暗里收，靠暗的棱与面差显形
-  c = mix(c * 1.18 + uP[1] * 0.12, c * 0.8 - 0.06, uDay);
-  // 每个面各自接住的光不一样多（晶体感来自面与面的明暗差，而不是颜色）
-  float fh = fract(sin(dot(floor(n * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-  // 里面反射上来的一点光：往反方向取一段，按亮的那头读
-  float vi = dec(texture(uF, base - n.xy * 0.16));
-  vec3 inner = mix(uP[2], uP[3], vi) * uTint;
-  c += inner * (0.1 + 0.22 * fh) * (1.0 - fr) * (1.0 - 0.75 * uDay);
-  c -= vec3(0.06) * fh * uDay;
-  vec3 L = normalize(vec3(-0.45, 0.7, 0.55));
+  float fr = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 2.1);
+  float frSoft = pow(1.0 - clamp(abs(np.z), 0.0, 1.0), 1.8);
+  // 色散只在掠射面与棱角边缘微弱透出（依然只做 3+1 次低分辨率采样，零额外开销）
+  vec2 off = n.xy * (0.045 + 0.095 * fr) + vP.xy * 0.028;
+  float sep = 0.22 + 0.65 * fr;
+  float vr = dec(texture(uF, clamp(base + off * (1.0 + sep), vec2(0.0), vec2(1.0))));
+  float vg = dec(texture(uF, clamp(base + off, vec2(0.0), vec2(1.0))));
+  float vb = dec(texture(uF, clamp(base + off * (1.0 - sep), vec2(0.0), vec2(1.0))));
+  vec3 refr = vec3(ramp(vr).r, ramp(vg).g, ramp(vb).b);
+  vec3 prism = vec3(0.055, -0.01, -0.045) * (n.x * 0.7 + vP.x * 0.3) * fr;
+
+  vec3 L = normalize(vec3(-0.48, 0.72, 0.50));
+  vec3 L2 = normalize(vec3(0.62, -0.45, 0.40));
   float lam = dot(n, L);
-  c += uTint * 0.16 * max(lam, 0.0) - vec3(0.05) * max(-lam, 0.0);
-  c += uP[3] * uGlow * 0.12;
-  // 掠射处一圈带色的亮（颜色只在边上）
-  c = mix(c, mix(mix(vec3(1.0), uTint, 0.45), uP[0] * uTint * 0.75, uDay), fr * mix(0.62, 0.5, uDay));
-  float sp = pow(max(dot(reflect(-L, n), vec3(0, 0, 1)), 0.0), 56.0);
-  c += sp * mix(0.7, 0.45, uDay);
+  float grad = clamp(dot(vP, L) * 0.5 + 0.5, 0.0, 1.0);
+  float depth = clamp(1.0 - length(vP.xy) * 0.78, 0.0, 1.0);
+  // 每个面各自接住的内部反射光 + 背面流光焦散
+  float fh = fract(sin(dot(floor(n * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+  float vi = dec(texture(uF, clamp(base - np.xy * 0.18, vec2(0.0), vec2(1.0))));
+
+  // 夜面：深邃通透，内反射焦散随迎光渐变透出晶体微光
+  vec3 cNight = refr * (0.95 + 0.35 * grad) + uP[1] * 0.05;
+  vec3 caustic = mix(uP[2], uP[3], smoothstep(0.15, 0.9, vi)) * uTint;
+  cNight += caustic * (0.14 + 0.24 * fh + 0.16 * pow(grad, 1.8)) * (0.35 + 0.65 * (1.0 - depth * 0.5));
+  cNight += uTint * pow(max(dot(np, L2), 0.0), 2.4) * 0.16;
+
+  // 昼面：清澈冰晶（不再整体压灰压脏），中心清透、边缘略收薄暮折射影、迎光面透出柔白光
+  vec3 tintDay = mix(vec3(0.56, 0.60, 0.77), uTint * 0.72 + vec3(0.15), 0.55);
+  vec3 cDay = mix(refr * tintDay * 1.06, refr * 0.92 + vec3(0.04), 0.22 + 0.48 * grad);
+  cDay = mix(cDay, cDay * mix(vec3(0.74, 0.76, 0.89), uTint * 0.78, 0.45), (0.38 + 0.48 * frSoft) * (1.0 - grad * 0.5));
+  cDay += mix(vec3(1.0), uTint, 0.3) * (0.04 + 0.11 * fh * vi + 0.09 * pow(grad, 2.0));
+
+  vec3 c = mix(cNight, cDay, uDay) + prism * mix(1.0, 0.75, uDay);
+  c += uTint * 0.11 * max(lam, 0.0) * (1.0 - 0.55 * uDay);
+  c += mix(uP[3], vec3(1.0), uDay) * uGlow * 0.16;
+
+  // 掠射处一圈通透反光（夜带冷色微光，昼泛清亮天光）
+  vec3 frCol = mix(mix(vec3(1.0), uTint, 0.42), vec3(0.96, 0.96, 0.995), uDay);
+  c = mix(c, frCol, fr * mix(0.48, 0.36, uDay));
+
+  // 双层镜面高光：都走微弯光学法线 np，避免正对光源的大平面整块过曝成死白
+  vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+  float spBroad = pow(max(dot(np, H), 0.0), 14.0);
+  float spSharp = pow(max(dot(np, H), 0.0), 64.0);
+  c += mix(vec3(0.95, 0.94, 1.0), vec3(1.0), uDay) * (spBroad * mix(0.14, 0.15, uDay) + spSharp * mix(0.56, 0.46, uDay));
+  // 柔和亮部滚降：高光透亮却保住面内色彩与棱边层次
+  c = c / (vec3(1.0) + max(c - vec3(0.82), vec3(0.0)) * 0.75);
+
+  // 呼吸感倒角棱线：随迎光与掠射角明暗变化，迎光棱闪亮、背光内棱退成极轻折痕
   vec3 w = fwidth(vB);
-  vec3 e = smoothstep(vec3(0.0), w * 1.1, vB);
+  vec3 e = smoothstep(vec3(0.0), w * 1.15, vB);
   float edge = 1.0 - min(min(e.x, e.y), e.z);
-  c = mix(c, mix(mix(vec3(1.0), uTint, 0.3), uP[0] * 0.38, uDay), edge * mix(0.82, 0.95, uDay));
+  float edgeLit = clamp(0.24 + 0.56 * max(lam, 0.0) + 0.45 * fr + 0.22 * grad + 0.25 * uGlow, 0.0, 1.0);
+  vec3 edgeNight = mix(mix(uP[2], uTint, 0.5), mix(vec3(1.0), uTint, 0.25), edgeLit);
+  vec3 edgeDay = mix(vec3(0.38, 0.38, 0.54), vec3(1.0, 0.995, 1.0), smoothstep(0.30, 0.80, edgeLit));
+  float edgeStr = mix(0.22 + 0.68 * edgeLit, 0.38 + 0.48 * abs(edgeLit - 0.42) * 1.4, uDay);
+  c = mix(c, mix(edgeNight, edgeDay, uDay), edge * clamp(edgeStr, 0.0, 0.92));
+
   c = min(c, vec3(1.0));
   o = vec4(c * uA, uA);
 }`;

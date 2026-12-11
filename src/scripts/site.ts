@@ -300,14 +300,77 @@ setFlipper(() => {
 
 /* ── 画布 ── */
 let ground: ReturnType<typeof createGround> | null = null;
+const homeMeshes: Partial<Record<Sec, { P: Float32Array; n: number }>> = {};
 try {
   ground = createGround(document.getElementById('g') as HTMLCanvasElement);
-  ground.mesh('essays', bipyramid(6, 1, 0.72, 0.4));
-  ground.mesh('moments', shard(7));
-  ground.mesh('projects', cubeClean());
+  homeMeshes.articles = bipyramid(6, 1, 0.72, 0.4);
+  homeMeshes.moments = shard(7);
+  homeMeshes.projects = cubeClean();
+  ground.mesh('essays', homeMeshes.articles);
+  ground.mesh('moments', homeMeshes.moments);
+  ground.mesh('projects', homeMeshes.projects);
   ground.mesh('nexus', tesseractSlice(0.5));
 } catch {
   /* WebGL2 不可用时退回纯静态底色，不阻断页面进入 */
+}
+
+/* 主页 14° 斜线遮罩：把旋转中的晶体按与 XTAL_VS 相同的投影投到斜线局部坐标，
+   求出每个多面体与斜线相交的精确区间 [uMin, uMax]，生成沿斜线方向的 1D 渐变遮罩，
+   使斜线严丝合缝退让到晶体真实外轮廓之外，不压在水晶上也不留多余空缝。 */
+const COS14 = Math.cos((14 * Math.PI) / 180);
+const SIN14 = Math.sin((14 * Math.PI) / 180);
+let lastSlashMask = '';
+let lastSlashEl: HTMLElement | null = null;
+function crystalSlashSpan(
+  P: Float32Array,
+  rot: number[],
+  cx: number,
+  cy: number,
+  size: number,
+  ox: number,
+  oy: number,
+  halfL: number,
+): [number, number] | null {
+  let uMin = Infinity;
+  let uMax = -Infinity;
+  const hitU = (u: number) => {
+    if (u < uMin) uMin = u;
+    if (u > uMax) uMax = u;
+  };
+  const proj = (i: number): [number, number] => {
+    const ax = P[i],
+      ay = P[i + 1],
+      az = P[i + 2];
+    const px = rot[0] * ax + rot[1] * ay + rot[2] * az;
+    const py = rot[3] * ax + rot[4] * ay + rot[5] * az;
+    const pz = rot[6] * ax + rot[7] * ay + rot[8] * az;
+    const persp = 1 / (1 - pz * 0.22);
+    const dx = cx + px * size * persp - ox;
+    const dy = cy - py * size * persp - oy;
+    return [dx * COS14 + dy * SIN14 + halfL, -dx * SIN14 + dy * COS14];
+  };
+  for (let i = 0; i < P.length; i += 9) {
+    const a = proj(i);
+    const b = proj(i + 3);
+    const c = proj(i + 6);
+    const vMin = Math.min(a[1], b[1], c[1]);
+    const vMax = Math.max(a[1], b[1], c[1]);
+    if (vMin > 1.5 || vMax < -1.5) continue;
+    const edges: [[number, number], [number, number]][] = [
+      [a, b],
+      [b, c],
+      [c, a],
+    ];
+    for (const [p0, p1] of edges) {
+      if (Math.abs(p0[1]) <= 1.5) hitU(p0[0]);
+      if (Math.abs(p1[1]) <= 1.5) hitU(p1[0]);
+      if ((p0[1] < 0 && p1[1] > 0) || (p0[1] > 0 && p1[1] < 0)) {
+        const t = -p0[1] / (p1[1] - p0[1]);
+        hitU(p0[0] + (p1[0] - p0[0]) * t);
+      }
+    }
+  }
+  return uMin < uMax ? [uMin, uMax] : null;
 }
 
 /* 左上角「这一处」：回到这一页的开头。长舞台的页（断章的轮、闪念的线）本来就靠滚动驱动，滚回顶就是回到开头；
@@ -763,12 +826,20 @@ function frame(now: number) {
     const pa = parseFloat(getComputedStyle(el.parentElement!).opacity);
     // data-glass-fill：这一片的底色浓度（越小越透、越淡）
     const gf = parseFloat(el.dataset.glassFill ?? '');
-    glass.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: sheet ? 3 : 2, a: ea * (isNaN(pa) ? 1 : pa) * st.viewA, fill: !isNaN(gf) ? gf : sheet ? 0.86 : 0.72 - el._h * 0.22 });
+    glass.push({ x: r.left, y: r.top, w: r.width, h: r.height, r: sheet ? 3 : 2, a: ea * (isNaN(pa) ? 1 : pa) * st.viewA, fill: !isNaN(gf) ? gf : sheet ? 0.78 : 0.62 - el._h * 0.22 });
   }
   // 晶体：追各自在页面里的锚点
   let hotT = [mouse[0], mouse[1], 0];
   const crystals = [];
   const halos: Halo[] = [];
+  const slashEl = route.place === 'home' ? view.querySelector<HTMLElement>('.home .slash') : null;
+  let slashGeom: { ox: number; oy: number; L: number; halfL: number } | null = null;
+  if (slashEl && slashEl.parentElement && innerWidth > 760) {
+    const hr = slashEl.parentElement.getBoundingClientRect();
+    const L = hr.width * 1.4;
+    slashGeom = { ox: hr.left + hr.width * 0.5, oy: hr.top + hr.height * 0.58 + 0.5, L, halfL: L * 0.5 };
+  }
+  const slashCuts: { a: number; b: number; k: number }[] = [];
   const doorK = door > 0 ? Math.min(1, (now - door) / DOOR_MS) : 0;
   const reducedMotion = reduced;
   for (const name of CRYS) {
@@ -860,16 +931,52 @@ function frame(now: number) {
     // 锚点上写了 data-halo 的：身后落一层光（scripts/halo.ts），跟着晶体平滑后的位置走
     const hk = (el as HTMLElement | null)?.dataset.halo;
     if (hk && c.a > 0.01) halos.push({ kind: hk, x: c.x, y: c.y, s: size, a: c.a * st.viewA, glow: c.glow, p: (el as HTMLElement).dataset });
+    const visA = c.a * (st.viewA * 0.6 + 0.4);
+    if (slashGeom && name !== 'nexus' && visA > 0.01 && size > 1) {
+      const m = homeMeshes[name];
+      if (m) {
+        const span = crystalSlashSpan(m.P, rot, c.x, c.y, size, slashGeom.ox, slashGeom.oy, slashGeom.halfL);
+        if (span) slashCuts.push({ a: span[0] - 0.5, b: span[1] + 0.5, k: Math.min(1, visA) });
+      }
+    }
     crystals.push({
       mesh: MESHOF[name],
       x: c.x,
       y: c.y,
       size,
-      a: c.a * (st.viewA * 0.6 + 0.4),
+      a: visA,
       rot,
       tint: TINT[name],
       glow: Math.min(1, c.glow + enterGlow),
     });
+  }
+  if (slashEl && slashGeom) {
+    let nextMask = 'none';
+    if (slashCuts.length) {
+      slashCuts.sort((p, q) => p.a - q.a);
+      const stops: string[] = ['#000 0px'];
+      let cursor = 0;
+      for (const cut of slashCuts) {
+        const a0 = Math.max(cursor, cut.a - 1.2);
+        const a1 = Math.max(a0, cut.a);
+        const b0 = Math.max(a1, cut.b);
+        const b1 = b0 + 1.2;
+        const hole = `rgba(0,0,0,${(1 - cut.k).toFixed(3)})`;
+        stops.push(`#000 ${a0.toFixed(1)}px`, `${hole} ${a1.toFixed(1)}px`, `${hole} ${b0.toFixed(1)}px`, `#000 ${b1.toFixed(1)}px`);
+        cursor = b1;
+      }
+      stops.push(`#000 ${slashGeom.L.toFixed(1)}px`);
+      nextMask = `linear-gradient(90deg, ${stops.join(', ')})`;
+    }
+    if (nextMask !== lastSlashMask || slashEl !== lastSlashEl) {
+      lastSlashMask = nextMask;
+      lastSlashEl = slashEl;
+      slashEl.style.setProperty('-webkit-mask-image', nextMask);
+      slashEl.style.maskImage = nextMask;
+    }
+  } else {
+    lastSlashMask = '';
+    lastSlashEl = null;
   }
   // 闪念：悬停的那一条的颜色
   const toned = route.k === 'moments' ? view.querySelector<HTMLElement>('[data-tone]:hover') : null;
