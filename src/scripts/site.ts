@@ -74,7 +74,7 @@ function parse(): Route {
   // NEXUS 的门：三处的另一边
   if (place === 'gate') return { place, pan: [-1.3, 1.5], gain: 0.95 };
   if (!k || !SECS[k]) return { place: 'lost', pan: [0.4, 1.2], gain: 0.8 };
-  if (place === 'list') return { place, k, pan: SECS[k].pan, gain: 0.66 }; // 名录的字直接写在地面上，地面再压低一点
+  if (place === 'list') return { place, k, pan: SECS[k].pan, gain: k === 'projects' ? 0.50 : 0.58 }; // 名录的字直接写在地面上，压稳流光起伏以免噪点抢字
   return { place: 'read', k, slug: b.slug, pan: [SECS[k].pan[0] + 0.25, SECS[k].pan[1] + 0.55], gain: 0.85 };
 }
 
@@ -184,7 +184,7 @@ function routeHint(pathname: string): { k?: Sec; pan: [number, number]; gain: nu
   const m = p.match(/^\/(articles|moments|projects)(?:\/(.+))?$/);
   if (!m) return null;
   const k = m[1] as Sec;
-  if (!m[2]) return { k, pan: SECS[k].pan, gain: 0.66 };
+  if (!m[2]) return { k, pan: SECS[k].pan, gain: k === 'projects' ? 0.50 : 0.58 };
   return { k, pan: [SECS[k].pan[0] + 0.25, SECS[k].pan[1] + 0.55], gain: 0.85 };
 }
 

@@ -124,12 +124,15 @@ void main(){
 
 const PAL = `
 uniform vec3 uP[4];
+uniform float uDay;
 vec3 ramp(float v){
   vec3 c = mix(uP[0], uP[1], smoothstep(0.0, 0.42, v));
   c = mix(c, uP[2], smoothstep(0.36, 0.78, v));
-  float band = smoothstep(0.58, 0.7, v) * (1.0 - smoothstep(0.74, 0.9, v));
-  c += uP[3] * band * 0.18;
-  return mix(c, uP[3], smoothstep(0.8, 1.0, v));
+  // 梦面波脊渗入极克制的暮粉微温，昼面以柔和微暖混色替代硬加，避免亮部炸白
+  float band = smoothstep(0.54, 0.72, v) * (1.0 - smoothstep(0.76, 0.93, v));
+  vec3 warmBand = mix(vec3(0.88, 0.74, 0.84), vec3(0.955, 0.932, 0.952), uDay);
+  c = mix(c + warmBand * band * 0.11, mix(c, warmBand, band * 0.16), uDay);
+  return mix(c, uP[3], smoothstep(0.80, 1.0, v));
 }
 float dec(vec4 s){ return s.r + s.g / 255.0; }`;
 
@@ -142,7 +145,6 @@ uniform vec2 uGrid;
 uniform float uCell;   // 一格几画布 px
 uniform float uCoarse; // 换页时的粗化倍数（1 = 原样）
 uniform float uLv;     // 量化阶
-uniform float uDay;    // 0 夜 1 昼
 uniform float uDpr;
 uniform int uN;
 uniform vec4 uR[12];   // 玻璃：x, y, w, h（画布 px，y 朝下）
@@ -201,7 +203,7 @@ void main(){
     float sv = dec(fSample);
     // 玻璃里：平滑透出底层流光，同时守住正文可读性（不再压成死黑/纯白纸板）
     vec3 flowCol = ramp(sv * 0.78 + 0.06);
-    vec3 base = mix(uP[0] * 0.88 + vec3(0.008, 0.006, 0.018), vec3(0.952, 0.948, 0.972), uDay);
+    vec3 base = mix(uP[0] * 0.88 + vec3(0.009, 0.006, 0.017), vec3(0.960, 0.958, 0.972), uDay);
     float fill = mix(S.z * 0.80, S.z * 0.76, uDay);
     vec3 clear = mix(flowCol, base, clamp(fill, 0.0, 0.92));
     // 14° 斜向极轻表面光泽（左上轻亮，右下沉静）
@@ -233,7 +235,7 @@ void main(){
     vec3 tone = min(uWash.rgb / max(dot(uWash.rgb, Y), 0.05) * dot(col, Y), vec3(1.0));
     col = mix(col, tone, f * 0.8) + uWash.rgb * f * 0.035 * (1.0 - uDay);
   }
-  vec3 veilBg = mix(vec3(0.047, 0.051, 0.106), vec3(0.839, 0.835, 0.886), uDay);
+  vec3 veilBg = mix(vec3(0.047, 0.051, 0.106), vec3(0.851, 0.867, 0.910), uDay);
   col = mix(veilBg, col, uVeil);
   o = vec4(col, 1.0);
 }`;
@@ -261,7 +263,6 @@ uniform vec2 uGrid;
 uniform float uCell;
 uniform float uA;      // 显现
 uniform vec3 uTint;
-uniform float uDay;
 uniform float uDpr;
 uniform float uGlow;
 uniform vec3 uCtr; // 中心（画布 px，y 朝上）, 尺寸
@@ -544,9 +545,11 @@ export function euler(rx, ry, rz) {
   return mm(Z, mm(X, Y));
 }
 
-/* 色板（sRGB 0–1）：底 · 中 · 光带 · 亮芯 */
-export const NIGHT = [[0.045, 0.047, 0.1], [0.125, 0.12, 0.25], [0.31, 0.275, 0.46], [0.88, 0.79, 0.88]];
-export const DAY = [[0.68, 0.69, 0.785], [0.8, 0.795, 0.865], [0.885, 0.865, 0.915], [0.965, 0.95, 0.97]];
+/* 色板（sRGB 0–1）：底 · 中 · 光带 · 亮芯
+   夜：深暮靛蓝托底，波脊与亮芯仅透一丝克制的薄暮微温；
+   昼：清透浅晴雾蓝过渡至极淡薄暮柔光与晨白（去灰泥、不过曝） */
+export const NIGHT = [[0.045, 0.047, 0.10], [0.128, 0.119, 0.247], [0.326, 0.274, 0.454], [0.915, 0.822, 0.865]];
+export const DAY = [[0.725, 0.752, 0.848], [0.828, 0.836, 0.900], [0.908, 0.888, 0.922], [0.974, 0.960, 0.968]];
 
 export function createGround(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, premultipliedAlpha: true });
