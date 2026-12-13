@@ -27,6 +27,7 @@ import { paintHalos, type Halo } from './halo';
 import { mountArticles } from './list-articles';
 import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
+import { createHomeTitle } from './title-home';
 
 type Sec = 'articles' | 'moments' | 'projects';
 type Place = 'home' | 'list' | 'read' | 'lost' | 'find' | 'tag' | 'gate';
@@ -214,6 +215,8 @@ function mount() {
   findHere();
   // 三处名录先同步排布首帧，再切出 .in，避免 swap 后裸露未初始化 DOM
   mountList();
+  if (route.place === 'home') homeTitle?.mount(view, performance.now(), st.boot > 0);
+  else homeTitle?.unmount();
   view.classList.remove('out');
   void view.offsetWidth;
   view.classList.add('in');
@@ -274,6 +277,7 @@ document.addEventListener('astro:before-preparation', (e) => {
 document.addEventListener('astro:before-swap', (e) => {
   unmountList?.();
   unmountList = null;
+  homeTitle?.unmount();
   const nd = e.newDocument.documentElement;
   for (const a of [...nd.attributes]) if (a.name.startsWith('data-')) nd.removeAttribute(a.name);
   for (const a of [...html.attributes]) if (a.name.startsWith('data-')) nd.setAttribute(a.name, a.value);
@@ -300,9 +304,11 @@ setFlipper(() => {
 
 /* ── 画布 ── */
 let ground: ReturnType<typeof createGround> | null = null;
+let homeTitle: ReturnType<typeof createHomeTitle> | null = null;
 const homeMeshes: Partial<Record<Sec, { P: Float32Array; n: number }>> = {};
 try {
   ground = createGround(document.getElementById('g') as HTMLCanvasElement);
+  homeTitle = createHomeTitle(ground);
   homeMeshes.articles = bipyramid(6, 1, 0.72, 0.4);
   homeMeshes.moments = shard(7);
   homeMeshes.projects = cubeClean();
@@ -600,6 +606,7 @@ function finishBoot(now: number, skipped = false) {
   }
   html.classList.remove('booting');
   html.classList.add('booted');
+  homeTitle?.onBootDone(now);
   warmSectionsAndFonts();
   prefetchLoopsIdle(night ? 'dream' : 'wake');
 }
@@ -1004,7 +1011,9 @@ function frame(now: number) {
       paintHalos(haloCtx, halos, tq, st.day, innerWidth, innerHeight);
       under = haloCv;
     }
-    ground.draw({ time: tq, pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under });
+    const doorTint = hoverDoor ? (SECS[hoverDoor as Sec]?.tint ?? null) : null;
+    const title = homeTitle?.step(now, dt, T, mouse, st.viewA, reduced, doorTint) ?? null;
+    ground.draw({ time: tq, pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under, title });
     if (!glDrawn) {
       glDrawn = true;
       requestAnimationFrame(() => resolveGl());

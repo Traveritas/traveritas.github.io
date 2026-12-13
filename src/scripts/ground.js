@@ -370,6 +370,253 @@ void main(){
   o = vec4(mix(night, day, uMul), 1.0);
 }`;
 
+/* 2.75 遍：首页标题 AveritA（单四边形 SDF 折晶显影，复用同一张流光场 uF 与 Bayer 像素格） */
+const TITLE_VS = `#version 300 es
+in vec2 p;
+uniform vec4 uBox; // x, y, w, h（画布 px，y 朝下）
+uniform vec2 uRes;
+out vec2 vUv;
+void main(){
+  vec2 px = uBox.xy + p * uBox.zw;
+  gl_Position = vec4(px.x / uRes.x * 2.0 - 1.0, 1.0 - px.y / uRes.y * 2.0, 0.0, 1.0);
+  vUv = p;
+}`;
+
+const TITLE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uF;
+uniform sampler2D uTitle; // R: 抗锯齿字形, G: SDF(0.5=边), B: 字索引0..6, A: 字内核心深度
+uniform vec2 uRes;
+uniform vec2 uGrid;
+uniform float uCell;
+uniform float uCoarse;
+uniform float uDpr;
+uniform float uTime;      // 梦面 12fps 步进 / 醒面连续时间
+uniform float uSmooth;    // 连续时间（顺滑响应指针与波纹）
+uniform vec4 uBox;        // x, y, w, h（画布 px，y 朝下）
+uniform vec2 uTexel;      // 1 / 纹理宽高
+uniform vec2 uEnter;      // x: 进场凝晶进度 0..1.6, y: 全局可见度 viewA
+uniform vec4 uPtr;        // xy: 指针在纹理中的 uv, z: 聚焦强度 0..1, w: 悬停字索引归一化(<0 无)
+uniform vec4 uPulse[4];   // 最多 4 道并发点击波纹：xy 波源 uv, z 进度 0..1, w 强度 0..1
+uniform vec4 uDot;        // xy: i 顶点 uv, z: i 悬停强度, w: 额外星芒增强
+uniform vec3 uTint;       // 门晶体呼应淡色
+${PAL}
+in vec2 vUv;
+out vec4 o;
+float bayer(vec2 p){ ivec2 i = ivec2(mod(p, 4.0));
+  int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[i.y*4+i.x]) + 0.5) / 16.0; }
+float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main(){
+  float visA = uEnter.y;
+  if (visA < 0.002) discard;
+
+  vec2 fc = gl_FragCoord.xy;
+  float aspect = uBox.z / max(uBox.w, 1.0);
+  // 边缘柔裁，确保外框永不显露硬边
+  vec2 ef = smoothstep(vec2(0.0), vec2(0.03, 0.06), vUv) * smoothstep(vec2(0.0), vec2(0.03, 0.06), 1.0 - vUv);
+  float edgeFade = ef.x * ef.y;
+
+  // 基础字形、距离场与字索引
+  vec4 t0 = texture(uTitle, vUv);
+  float glyphA = t0.r;
+  float sd = (t0.g - 0.5) * 2.0; // <0 字内，0 轮廓，>0 字外
+  float charId = floor(t0.b * 7.0);
+  float core = t0.a;
+
+  // 14° 斜轴坐标（与主页 14° 斜线及面包屑分隔线严格同角）
+  vec2 pA = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5);
+  float s14 = pA.x * 0.9703 + pA.y * 0.2419;
+  float n14 = -pA.x * 0.2419 + pA.y * 0.9703;
+  float slantU = vUv.x * 0.9703 + vUv.y * 0.2419;
+
+  // 周期 14° 折光棱镜带：每 ~8.5 秒优雅扫过一次，其间静息
+  float sweepCycle = fract(uTime * 0.118 + 0.16);
+  float sweepPos = mix(-0.22, 1.34, smoothstep(0.0, 0.54, sweepCycle));
+  float sweepWin = 1.0 - smoothstep(0.50, 0.58, sweepCycle);
+  float sweepDist = slantU - sweepPos;
+  float sweepBand = exp(-pow(sweepDist * 9.5, 2.0)) * sweepWin;
+  float sweepWake = exp(-pow((sweepDist + 0.075) * 10.5, 2.0)) * sweepWin;
+
+  // 指针局部 14° 棱镜聚焦 + 双 A 镜像共鸣（悬停首 A 或末 A，对岸的另一个 A 亮起对称棱镜光）
+  vec2 pDelta = (vUv - uPtr.xy) * vec2(aspect, 1.0);
+  float ptrDist = length(pDelta);
+  float ptrFocus = exp(-ptrDist * ptrDist * 4.2) * uPtr.z;
+  float ptrSlantDist = (vUv.x - uPtr.x) * 0.9703 + (vUv.y - uPtr.y) * 0.2419;
+  float ptrPrism = exp(-pow(ptrSlantDist * 11.0, 2.0)) * ptrFocus;
+
+  float hovIdx = floor(uPtr.w * 7.0);
+  float isFirstA = charId < 0.5 ? 1.0 : 0.0;
+  float isLastA = charId > 5.5 ? 1.0 : 0.0;
+  float isTwinA = (uPtr.w >= 0.0 && ((hovIdx < 0.5 && isLastA > 0.5) || (hovIdx > 5.5 && isFirstA > 0.5))) ? 1.0 : 0.0;
+  float twinGlow = isTwinA * uPtr.z;
+  // 对岸 A 上浮现一道镜像方向的细棱镜折射光带
+  float twinAxis = (vUv.x - (isLastA > 0.5 ? 0.78 : 0.16)) * 0.9703 - (vUv.y - 0.5) * 0.2419;
+  float twinPrism = exp(-pow(twinAxis * 12.0, 2.0)) * twinGlow;
+
+  // 点击 / 轻触 14° 碎晶重凝涟漪（支持最多 4 道并发叠加，连点不断档、不重置）
+  float ringDis = 0.0;
+  float ringFlash = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 pl = uPulse[i];
+    if (pl.w < 0.002) continue;
+    vec2 dp = (vUv - pl.xy) * vec2(aspect, 1.0);
+    vec2 dRot = vec2(dp.x * 0.9703 + dp.y * 0.2419, -dp.x * 0.2419 + dp.y * 0.9703);
+    float pDist = length(dRot * vec2(0.84, 1.35));
+    float pFade = (1.0 - smoothstep(0.72, 1.0, pl.z)) * pl.w;
+    float pRad = pl.z * 2.35;
+    ringDis = max(ringDis, exp(-pow((pDist - pRad) * 4.2, 2.0)) * pFade);
+    ringFlash += exp(-pow((pDist - (pRad - 0.24)) * 5.2, 2.0)) * pFade;
+  }
+  ringFlash = min(ringFlash, 1.35);
+
+  // 进场凝晶：沿 14° 轴与双 A 轻错峰，从地面像素格凝结成清晰晶体
+  float symDist = abs(charId - 3.0) / 3.0;
+  float entDelay = vUv.x * 0.34 + (1.0 - symDist) * 0.07;
+  float entK = smoothstep(entDelay, entDelay + 0.52, uEnter.x);
+  float entFlash = sin(clamp((uEnter.x - entDelay) / 0.52, 0.0, 1.0) * 3.14159) * (1.0 - smoothstep(0.78, 1.0, entK));
+
+  // 汇总「棱镜折射活跃度」与「像素融化度」
+  float prismK = clamp(sweepBand * 0.78 + ptrFocus * 0.75 + ptrPrism * 0.65 + twinGlow * 0.62 + twinPrism * 0.55 + ringFlash * 1.15 + entFlash * 0.85, 0.0, 1.45);
+  float coarseK = clamp((uCoarse - 1.0) / 5.5, 0.0, 1.0);
+  float dissolve = clamp((1.0 - entK) * 1.12 + ringDis * 1.18 + coarseK * 0.92, 0.0, 1.0);
+  float solidK = 1.0 - smoothstep(0.22, 0.72, dissolve);
+
+  // 像素态：严格锁在地面 4px Bayer 格上（只在进场、点击波、换面粗化及 14° 光带余韵时出现——静息边缘 100% 锐利干净）
+  float kStep = max(1.0, floor(uCoarse + 0.5));
+  float cellPx = uCell * kStep;
+  vec2 cellId = floor(fc / cellPx);
+  vec2 cellCenterFc = (cellId + 0.5) * cellPx;
+  vec2 cellYs = vec2(cellCenterFc.x, uRes.y - cellCenterFc.y);
+  vec2 uvCell = (cellYs - uBox.xy) / max(uBox.zw, vec2(1.0));
+  float bay = bayer(cellId);
+  float cellRand = h12(cellId + floor(uTime * 1.2) * 0.017);
+  float cellFlow = dec(texture(uF, clamp(cellCenterFc / (uCell * uGrid), vec2(0.0), vec2(1.0))));
+  vec2 inC = fract(fc / cellPx);
+  float gap = step(inC.x, 1.0 / cellPx) + step(inC.y, 1.0 / cellPx);
+  float cellGridAtten = 1.0 - min(gap, 1.0) * mix(0.14, 0.05, uDay);
+
+  // 融化漂移：沿 14° 细风方向散出几格
+  float driftAmt = dissolve * 0.028 + sweepWake * 0.008;
+  vec2 windDrift = vec2(0.9703, 0.2419) * driftAmt * (0.25 + cellRand * 1.15);
+  vec4 tc = texture(uTitle, clamp(uvCell - windDrift, vec2(0.0), vec2(1.0)));
+  float sdCell = (tc.g - 0.5) * 2.0;
+
+  // 仅在主动融化（进场 / 点击涟漪 / 换面）或 14° 光带刚掠过的极薄尾迹处显露稀疏像素微尘
+  float phaseDust = smoothstep(0.26, -0.18, sdCell) * (0.42 + 0.58 * (1.0 - dissolve * 0.45)) * smoothstep(0.05, 0.36, dissolve);
+  float wakeSpark = smoothstep(0.24, -0.02, sdCell) * smoothstep(-0.12, 0.04, sdCell) * sweepWake * 0.42 * (1.0 - ptrFocus * 0.8);
+  float dustProb = clamp(max(phaseDust, wakeSpark) + ringDis * smoothstep(0.32, -0.22, sdCell) * 0.55, 0.0, 0.98);
+  float dustOn = step(bay, dustProb);
+  float grainA = dustOn * clamp(max(phaseDust * 1.15, wakeSpark * 1.45), 0.0, 0.94) * edgeFade;
+  vec3 grainNight = mix(uP[2], mix(uP[3], vec3(0.96, 0.94, 1.0), 0.5), clamp(cellFlow * 0.75 + prismK * 0.4, 0.0, 1.0));
+  grainNight = mix(grainNight, uTint, 0.28) * cellGridAtten;
+  vec3 grainDay = mix(vec3(0.25, 0.26, 0.40), vec3(0.48, 0.50, 0.65), cellFlow) * cellGridAtten;
+  vec3 grainCol = mix(grainNight, grainDay, uDay);
+
+  // 1) 轻浮折射影：极克制地把字浮离像素地面，绝不厚重脏黑
+  vec2 shOff = vec2(2.0, 3.2) * uDpr / max(uBox.zw, vec2(1.0));
+  float sdSh = (texture(uTitle, clamp(vUv - shOff, vec2(0.0), vec2(1.0))).g - 0.5) * 2.0;
+  float shMask = (1.0 - smoothstep(-0.04, 0.32, sdSh)) * (1.0 - glyphA * solidK) * solidK;
+  vec3 shCol = mix(vec3(0.015, 0.014, 0.042), vec3(0.46, 0.49, 0.62), uDay);
+  float shA = shMask * mix(0.34, 0.11, uDay);
+
+  // 2) 14° 物理棱镜色散微错位（静息为 0，仅在 14° 折光带 / 指针 / 双 A 共鸣 / 点击波掠过时出现透明色散重影）
+  vec2 shearPx = vec2(0.9703, 0.2419) * prismK * (2.0 + 1.0 * ptrPrism) * uDpr / max(uBox.zw, vec2(1.0));
+  float aHi = texture(uTitle, clamp(vUv + shearPx, vec2(0.0), vec2(1.0))).r;
+  float aLo = texture(uTitle, clamp(vUv - shearPx, vec2(0.0), vec2(1.0))).r;
+  // 只在原字轮廓外侧溢出的微米级冰蓝 / 暮粉棱镜色边
+  float dispCool = max(aHi - glyphA, 0.0) * smoothstep(0.10, 0.68, prismK) * solidK;
+  float dispWarm = max(aLo - glyphA, 0.0) * smoothstep(0.10, 0.68, prismK) * solidK;
+  vec3 dispCol = mix(
+    vec3(0.68, 0.85, 1.0) * dispCool + vec3(0.98, 0.74, 0.90) * dispWarm,
+    vec3(0.38, 0.58, 0.88) * dispCool + vec3(0.76, 0.46, 0.68) * dispWarm,
+    uDay
+  ) * mix(0.64, 0.42, uDay);
+  float dispA = clamp((dispCool + dispWarm) * mix(0.48, 0.30, uDay), 0.0, 0.65);
+
+  // 3) 平直建筑晶面（彻底告别圆润塑料浮雕！以 14° / -76° 折面切出与三颗水晶同源的硬朗折光平面）
+  float fA = sin(s14 * 6.8 + n14 * 1.9 + charId * 1.37);
+  float fB = sin(s14 * 3.1 - n14 * 5.8 - charId * 0.83);
+  float facet = smoothstep(-0.018, 0.018, fA) * 0.6 + smoothstep(-0.018, 0.018, fB) * 0.4;
+  // 内部极细晶面折痕：只在棱镜掠过或指针悬停时微微透亮
+  float crease = (1.0 - smoothstep(0.0, 0.055, abs(fA))) + (1.0 - smoothstep(0.0, 0.055, abs(fB))) * 0.7;
+  crease = clamp(crease, 0.0, 1.0) * smoothstep(0.06, 0.35, core);
+
+  // 1px 建筑级轮廓棱线方向（仅取轮廓外沿 1.5px，不膨化字干）
+  vec2 grad = vec2(
+    texture(uTitle, vUv + vec2(uTexel.x * 1.15, 0.0)).g - texture(uTitle, vUv - vec2(uTexel.x * 1.15, 0.0)).g,
+    texture(uTitle, vUv + vec2(0.0, uTexel.y * 1.15)).g - texture(uTitle, vUv - vec2(0.0, uTexel.y * 1.15)).g
+  );
+  vec2 gDir = normalize(grad + vec2(1e-5));
+  float rimLit = clamp(0.48 + dot(gDir, normalize(vec2(-0.52, -0.85))) * 0.52, 0.0, 1.0);
+  // 极窄 1.2px 建筑棱边掩码
+  float rimLine = (1.0 - smoothstep(0.0, 0.16, core)) * smoothstep(0.12, 0.92, glyphA);
+
+  // 复用底层流光场 uF 做双线性玻璃折射（字内世界永远比像素地面更平滑通透）
+  vec2 baseUv = fc / (uCell * uGrid);
+  vec2 facetOff = vec2(facet - 0.5, 0.5 - facet) * 0.018 + vec2(0.9703, -0.2419) * (0.010 * prismK);
+  float sep = 0.24 + 0.45 * prismK;
+  float vr = dec(texture(uF, clamp(baseUv + facetOff * (1.0 + sep), vec2(0.0), vec2(1.0))));
+  float vg = dec(texture(uF, clamp(baseUv + facetOff, vec2(0.0), vec2(1.0))));
+  float vb = dec(texture(uF, clamp(baseUv + facetOff * (1.0 - sep), vec2(0.0), vec2(1.0))));
+  vec3 refr = vec3(ramp(vr).r, ramp(vg).g, ramp(vb).b);
+
+  // 14° 发丝折光刃（仅在字形内部闪过，呼应下方斜线）
+  float razorSweep = exp(-pow(sweepDist * 48.0, 2.0)) * sweepWin * 0.72;
+  float razorPtr = exp(-pow(ptrSlantDist * 52.0, 2.0)) * ptrFocus * 0.68;
+  float razorTwin = exp(-pow(twinAxis * 52.0, 2.0)) * twinGlow * 0.58;
+  float razor = clamp(razorSweep + razorPtr + razorTwin + ringFlash * 0.85, 0.0, 1.3);
+
+  // 夜面：月白清透磨砂水晶板，内里流动平滑微光与平直 14° 晶面，四周镶 1px 建筑银棱
+  vec3 flowNight = mix(vec3(0.70, 0.67, 0.86), mix(uP[3], vec3(0.99, 0.97, 1.0), 0.58), smoothstep(0.05, 0.92, vg));
+  vec3 cNight = mix(vec3(0.905, 0.885, 0.955), flowNight * mix(vec3(1.0), uTint, 0.48), 0.28 + 0.22 * prismK);
+  // 平直晶面明暗（克制、干净、像切割冰晶）
+  cNight *= 0.93 + 0.13 * facet;
+  cNight += refr * (0.12 + 0.18 * prismK);
+  // 内部折痕微光 + 14° 光刃
+  cNight += mix(vec3(0.95, 0.92, 1.0), uTint, 0.35) * (crease * (0.06 + 0.26 * prismK) + razor * 0.38);
+  // 1px 轮廓银棱（迎光面极亮，背光面收成淡暮紫）
+  vec3 rimNight = mix(mix(uP[2], uTint, 0.45), vec3(1.0, 0.99, 1.0), clamp(rimLit * 0.85 + prismK * 0.45, 0.0, 1.0));
+  cNight = mix(cNight, rimNight, rimLine * clamp(0.32 + 0.48 * rimLit + 0.25 * prismK, 0.0, 0.92));
+  cNight = cNight / (vec3(1.0) + max(cNight - vec3(0.90), vec3(0.0)) * 0.6);
+
+  // 昼面：墨曜清透冰晶，字芯极深以保住凌厉可读性，平直晶面与 1px 银雾棱透出晨光通透感
+  vec3 cDay = vec3(0.105, 0.098, 0.165);
+  vec3 dayFlow = mix(vec3(0.24, 0.26, 0.40), refr * 0.56 + uTint * 0.18, 0.52);
+  cDay = mix(cDay, dayFlow, 0.18 + 0.16 * facet + 0.22 * prismK);
+  cDay += mix(vec3(0.88, 0.91, 1.0), uTint, 0.30) * (crease * (0.05 + 0.22 * prismK) + razor * 0.36);
+  vec3 rimDay = mix(vec3(0.16, 0.15, 0.26), vec3(0.95, 0.96, 1.0), smoothstep(0.38, 0.95, rimLit + prismK * 0.38));
+  cDay = mix(cDay, rimDay, rimLine * clamp(0.28 + 0.46 * rimLit + 0.25 * prismK, 0.0, 0.84));
+
+  vec3 bodyCol = mix(cNight, cDay, uDay);
+  float bodyA = glyphA * solidK;
+
+  // 4) i 顶四芒晶星的柔和星核微光（去掉十字射线，只留星核本身的通透呼吸感）
+  vec2 idPx = (vUv - uDot.xy) * uBox.zw / max(uDpr, 1.0);
+  float dotSweep = exp(-pow(((uDot.x * 0.9703 + uDot.y * 0.2419) - sweepPos) * 6.5, 2.0)) * sweepWin;
+  float starAmp = clamp(0.16 + 0.08 * sin(uSmooth * 1.45) + dotSweep * 0.75 + uDot.z * 0.9 + uDot.w * 0.7 + ringFlash * 0.65, 0.0, 1.5);
+  float coreStar = exp(-dot(idPx, idPx) * 0.065) * starAmp * solidK * entK;
+  vec3 starTint = mix(mix(vec3(1.0, 0.98, 1.0), uTint, 0.25), vec3(0.46, 0.38, 0.74), uDay);
+  float starA = clamp(coreStar * mix(0.68, 0.42, uDay), 0.0, 0.85);
+
+  // 预乘 alpha 从底到顶合成：轻浮影 → 像素微尘 → 14° 色散重影 → 平直水晶本体 → i 点星芒
+  vec3 premul = shCol * shA;
+  float outA = shA;
+
+  premul = grainCol * grainA + premul * (1.0 - grainA);
+  outA = grainA + outA * (1.0 - grainA);
+
+  premul = dispCol + premul * (1.0 - dispA);
+  outA = clamp(dispA + outA * (1.0 - dispA), 0.0, 1.0);
+
+  premul = bodyCol * bodyA + premul * (1.0 - bodyA);
+  outA = bodyA + outA * (1.0 - bodyA);
+
+  premul += starTint * starA;
+  outA = clamp(outA + starA * 0.35, 0.0, 1.0);
+
+  o = vec4(premul * visA, outA * visA);
+}`;
+
 function sh(gl, type, src) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src);
@@ -558,6 +805,24 @@ export function createGround(canvas) {
   const P2 = prog(gl, FIELD_VS, COMP_FS);
   const P3 = prog(gl, XTAL_VS, XTAL_FS);
   const P4 = prog(gl, FIELD_VS, UNDER_FS);
+  const P5 = prog(gl, TITLE_VS, TITLE_FS);
+  const titleTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, titleTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  let titleTexW = 0, titleTexH = 0;
+  function setTitleTexture(data, w, h) {
+    titleTexW = w;
+    titleTexH = h;
+    gl.bindTexture(gl.TEXTURE_2D, titleTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+  const titleQuad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, titleQuad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]), gl.STATIC_DRAW);
   const underTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, underTex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -705,6 +970,44 @@ export function createGround(canvas) {
       gl.disable(gl.BLEND);
     }
 
+    // 2.75 首页标题 AveritA（单四边形 SDF 折晶显影，仅主页运行）
+    if (f.title && titleTexW > 0 && titleTexH > 0 && f.title.alpha > 0.002) {
+      const T = f.title;
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(P5.p);
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, titleQuad);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, titleTex);
+      gl.uniform1i(P5.u.uF, 0);
+      gl.uniform1i(P5.u.uTitle, 2);
+      gl.uniform2f(P5.u.uRes, W, H);
+      gl.uniform2f(P5.u.uGrid, gw, gh);
+      gl.uniform1f(P5.u.uCell, cp);
+      gl.uniform1f(P5.u.uCoarse, f.coarse);
+      gl.uniform1f(P5.u.uDay, f.day);
+      gl.uniform1f(P5.u.uDpr, d);
+      gl.uniform1f(P5.u.uTime, f.time);
+      gl.uniform1f(P5.u.uSmooth, T.smooth);
+      gl.uniform3fv(P5.u.uP, pal);
+      gl.uniform4f(P5.u.uBox, T.x * d, T.y * d, T.w * d, T.h * d);
+      gl.uniform2f(P5.u.uTexel, 1 / titleTexW, 1 / titleTexH);
+      gl.uniform2f(P5.u.uEnter, T.enter, T.alpha);
+      gl.uniform4f(P5.u.uPtr, T.ptr[0], T.ptr[1], T.ptr[2], T.ptr[3]);
+      gl.uniform4fv(P5.u.uPulse, T.pulses);
+      gl.uniform4f(P5.u.uDot, T.dot[0], T.dot[1], T.dot[2], T.dot[3]);
+      gl.uniform3f(P5.u.uTint, T.tint[0], T.tint[1], T.tint[2]);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.disable(gl.BLEND);
+    }
+
     // 3. 晶体
     if (f.crystals.length) {
       gl.enable(gl.DEPTH_TEST);
@@ -736,5 +1039,5 @@ export function createGround(canvas) {
     }
   }
 
-  return { draw, mesh, state: S };
+  return { draw, mesh, setTitleTexture, state: S };
 }

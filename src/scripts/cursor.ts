@@ -340,7 +340,10 @@ export function initCursor() {
           kind = 'link';
           const r = a.getBoundingClientRect(); // 仅在进入时取一次，非逐帧
           linkC = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        } else if (el.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, pre, code, dd, dt, td, th'))
+        } else if (
+          !el.closest('.home .title-stage') &&
+          el.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, pre, code, dd, dt, td, th')
+        )
           kind = 'text';
         else kind = '';
       }
