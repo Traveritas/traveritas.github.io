@@ -5,24 +5,35 @@
    进场：筒从远处转进来，减速停在最新一篇。点焦点那篇直接走整站换页，同时记下位置以便返回时落回原处。 */
 import Base from '../../layouts/Base.astro';
 import Tags from '../../components/Tags.astro';
-import { entriesOf } from '../../lib/entries';
-import { plain, chars, minutes, dot, pad } from '../../lib/text';
+import { entriesOf, entryLang, entrySlug, secLabel } from '../../lib/entries';
+import { langOf, uiOf, withLang } from '../../lib/i18n';
+import { plain, chars, minutes, words, dot, pad } from '../../lib/text';
 
-const list = await entriesOf('articles');
+const lang = langOf(Astro.url);
+const ui = uiOf(lang);
+const sec = secLabel('articles', lang);
+const list = await entriesOf('articles', lang);
 ---
 
-<Base title="断章" place="list" sec="articles">
+<Base title={sec.main} place="list" sec="articles">
   <section class="wh" data-list="articles" style={`--n:${list.length}`}>
     <div class="wh-stage">
-      <h1 class="wh-h1">断章</h1>
+      <h1 class="wh-h1">{sec.main}</h1>
       <i class="wh-x" data-x="articles" data-halo="articles" data-halo-f="0" aria-hidden="true"></i>
       <ol class="wh-drum">
         {
           list.map((e, i) => {
-            const n = chars(e.body);
+            const el = entryLang(e);
+            const slug = entrySlug(e);
+            const isEn = el === 'en';
+            const n = isEn ? words(e.body) : chars(e.body);
+            const m = isEn ? Math.max(1, Math.round(n / 220)) : minutes(n);
+            const unit = isEn ? (lang === 'en' ? 'words' : '词') : lang === 'en' ? 'chars' : '字';
+            const dur = lang === 'en' ? `~${m} min` : `约 ${m} 分钟`;
+            const lenRatio = Math.min(1, n / (isEn ? 2000 : 5000)).toFixed(3);
             return (
-              <li class="wh-it" data-i={i} data-n={n} style={`--len:${Math.min(1, n / 5000).toFixed(3)}`}>
-                <a href={`/articles/${e.id}/`}>
+              <li class="wh-it" data-i={i} data-n={n} style={`--len:${lenRatio}`}>
+                <a href={withLang(`/articles/${slug}/`, lang)} lang={el !== lang ? 'zh-CN' : undefined}>
                   <time class="wh-date mono" datetime={e.data.date.toISOString()}>
                     {pad(i + 1)} · {dot(e.data.date)}
                   </time>
@@ -33,7 +44,7 @@ const list = await entriesOf('articles');
                     <span class="wh-len">
                       <i aria-hidden="true" />
                       <span class="mono">
-                        <b class="wh-count">{n.toLocaleString()}</b> 字 · 约 {minutes(n)} 分钟
+                        <b class="wh-count">{n.toLocaleString()}</b> {unit} · {dur}
                       </span>
                     </span>
                   </span>
@@ -43,8 +54,8 @@ const list = await entriesOf('articles');
           })
         }
       </ol>
-      <nav class="wh-rail" aria-label="篇目">
-        {list.map((_, i) => <button type="button" data-to={i} aria-label={`第 ${i + 1} 篇`}><i /></button>)}
+      <nav class="wh-rail" aria-label={ui.articlesRail}>
+        {list.map((_, i) => <button type="button" data-to={i} aria-label={ui.articleNth(i + 1)}><i /></button>)}
       </nav>
     </div>
   </section>

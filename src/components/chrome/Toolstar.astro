@@ -18,19 +18,22 @@
    · 轨道上的条目都写在这里的标记里（双面文案要在 morph 初始化时就在），位置由 toolstar.ts 逐帧写。
    · 无 JS 时整件不出现（BaseLayout 的 noscript）。
    ───────────────────────────────────────────────────────────── */
-import { getCollection } from 'astro:content';
+import { entriesOf } from '../../lib/entries';
+import { otherLang, tagLabel, uiOf, withLang, type Lang } from '../../lib/i18n';
 
 interface Props {
   /* 阅读页（随笔 / 项目正文）：多一件「本页」 */
   reading?: boolean;
+  lang?: Lang;
 }
-const { reading = false } = Astro.props;
+const { reading = false, lang = 'zh' } = Astro.props;
+const ui = uiOf(lang);
+const alt = otherLang(lang);
 
-const pub = ({ data }: { data: { draft?: boolean } }) => !data.draft;
 const entries = [
-  ...(await getCollection('articles', pub)),
-  ...(await getCollection('moments', pub)),
-  ...(await getCollection('projects', pub)),
+  ...(await entriesOf('articles', lang)),
+  ...(await entriesOf('moments', lang)),
+  ...(await entriesOf('projects', lang)),
 ];
 // 标签按用得多少排：常用的先转到眼前
 const freq = new Map<string, number>();
@@ -41,17 +44,16 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const months = [...new Set(entries.map((e) => `${e.data.date.getFullYear()}-${pad(e.data.date.getMonth() + 1)}`))].sort().reverse();
 
 const path = Astro.url.pathname;
-const here = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
+const here = (href: string) => (href === '/' || href === '/en/' ? path === href : path.startsWith(href));
 const DESTS: { href: string; wake: string; dream?: string; ext?: boolean }[] = [
-  { href: '/', wake: '主页' },
-  // 新站：三处的名字定为梦面那一个，不随昼夜换
-  { href: '/articles/', wake: '断章' },
-  { href: '/moments/', wake: '闪念' },
-  { href: '/projects/', wake: '造物' },
-  { href: '/gate/', wake: 'NEXUS' },
-  { href: '/legacy/wander/', wake: '旧处' }, // 上一版整站（漫游那一版）的静态快照
-  { href: 'https://github.com/Traveritas', wake: 'GitHub', ext: true },
-  { href: '/rss.xml', wake: 'RSS', ext: true },
+  { href: withLang('/', lang), wake: ui.dests.home },
+  { href: withLang('/articles/', lang), wake: ui.dests.articles },
+  { href: withLang('/moments/', lang), wake: ui.dests.moments },
+  { href: withLang('/projects/', lang), wake: ui.dests.projects },
+  { href: withLang('/gate/', lang), wake: ui.dests.nexus },
+  { href: '/legacy/wander/', wake: ui.dests.legacy }, // 上一版整站（漫游那一版）的静态快照
+  { href: 'https://github.com/Traveritas', wake: ui.dests.github, ext: true },
+  { href: ui.rssHref, wake: ui.dests.rss, ext: true },
 ];
 
 /* 图标：同一种 1.25px 线，取形于星的轴线与导览轨的刻度 */
@@ -71,26 +73,25 @@ const ICON: Record<string, string> = {
   set: '<path d="M4 7H20 M4 12H20 M4 17H20"/><circle class="ts-knob" cx="9" cy="7" r="1.9"/><circle class="ts-knob" cx="15.5" cy="12" r="1.9"/><circle class="ts-knob" cx="11" cy="17" r="1.9"/>',
 };
 /* 先是点了就切的一件，再是会展开的几件（toolstar.ts 在这两组之间留一道空） */
-const TOOLS: { id: string; wake: string; dream?: string; en: string; panel?: boolean }[] = [
-  // 文案沿用原先首屏那枚指引（RealityGuide）：说的是按下去会去哪一面
-  { id: 'face', wake: '重归夜色', dream: '唤醒世界', en: 'FACE' },
-  { id: 'sound', wake: '声音', dream: '回响', en: 'SOUND', panel: true },
-  { id: 'go', wake: '去处', en: 'GO', panel: true },
-  { id: 'find', wake: '寻找', en: 'FIND', panel: true },
+const TOOLS: { id: string; wake: string; dream?: string; sub: string; aria: string; panel?: boolean }[] = [
+  { id: 'face', wake: ui.tools.face.wake, dream: ui.tools.face.dream, sub: ui.tools.face.sub, aria: ui.tools.face.aria },
+  { id: 'sound', wake: ui.tools.sound.wake, dream: ui.tools.sound.dream, sub: ui.tools.sound.sub, aria: ui.tools.sound.aria, panel: true },
+  { id: 'go', wake: ui.tools.go.wake, sub: ui.tools.go.sub, aria: ui.tools.go.aria, panel: true },
+  { id: 'find', wake: ui.tools.find.wake, sub: ui.tools.find.sub, aria: ui.tools.find.aria, panel: true },
   // 新站：跨页常驻，「本页」一直在标记里，只在阅读页显出来（toolstar.ts 的 toolstarPage）
-  { id: 'page', wake: '本页', en: 'PAGE', panel: true },
-  { id: 'set', wake: '设置', en: 'PREFS', panel: true },
+  { id: 'page', wake: ui.tools.page.wake, sub: ui.tools.page.sub, aria: ui.tools.page.aria, panel: true },
+  { id: 'set', wake: ui.tools.set.wake, sub: ui.tools.set.sub, aria: ui.tools.set.aria, panel: true },
 ];
 /* 三圈音量，由内到外（sound.ts 的 Channel） */
-const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
-  { id: 'bgm', wake: '环境声', en: 'BGM' },
-  { id: 'voice', wake: 'Ave', en: 'VOICE' },
-  { id: 'fx', wake: '音效', en: 'FX' },
+const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; sub: string }[] = [
+  { id: 'bgm', wake: ui.vols.bgm.main, sub: ui.vols.bgm.sub },
+  { id: 'voice', wake: ui.vols.voice.main, sub: ui.vols.voice.sub },
+  { id: 'fx', wake: ui.vols.fx.main, sub: ui.vols.fx.sub },
 ];
 ---
 
 <div class="ts" id="ts" data-reading={reading ? '' : undefined}>
-  <button class="ts-star" type="button" data-nofx aria-expanded="false" aria-label="工具">
+  <button class="ts-star" type="button" data-nofx aria-expanded="false" aria-label={ui.toolsLabel}>
     <svg viewBox="-20 -20 40 40" aria-hidden="true"><g class="ts-star-g"></g></svg>
   </button>
 
@@ -98,7 +99,7 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
     <svg class="ts-tracks" aria-hidden="true"></svg>
     <p class="ts-caption mono" aria-live="polite"></p>
 
-    <div class="ts-ring" data-ring="tools" role="toolbar" aria-label="工具" hidden>
+    <div class="ts-ring" data-ring="tools" role="toolbar" aria-label={ui.toolsLabel} hidden>
       {
         TOOLS.map((t) => (
           <button
@@ -106,7 +107,7 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
             type="button"
             data-t={t.id}
             data-nofx
-            aria-label={t.id === 'face' ? '换面' : t.wake}
+            aria-label={t.aria}
             aria-expanded={t.panel ? 'false' : undefined}
           >
             <svg class={`ts-ico ts-ico-${t.id}`} viewBox="0 0 24 24" aria-hidden="true" set:html={ICON[t.id]} />
@@ -116,14 +117,14 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
               ) : (
                 t.wake
               )}
-              <small>{t.en}</small>
+              <small>{t.sub}</small>
             </span>
           </button>
         ))
       }
     </div>
 
-    <nav class="ts-ring" data-ring="go" data-loop aria-label="去处" hidden>
+    <nav class="ts-ring" data-ring="go" data-loop aria-label={ui.destLabel} hidden>
       {
         DESTS.map((d) => (
           <a
@@ -140,17 +141,17 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
       }
     </nav>
 
-    <div class="ts-ring" data-ring="tags" data-loop role="group" aria-label="标签" hidden>
+    <div class="ts-ring" data-ring="tags" data-loop role="group" aria-label={ui.tagsLabel} hidden>
       {
         tags.map((t) => (
           <button class="ts-item ts-ray" type="button" data-word={t} data-nofx aria-pressed="false">
-            {t}
+            {tagLabel(t, lang)}
           </button>
         ))
       }
     </div>
 
-    <div class="ts-ring" data-ring="months" role="group" aria-label="年月" hidden>
+    <div class="ts-ring" data-ring="months" role="group" aria-label={ui.monthsLabel} hidden>
       {
         months.map((m) => (
           <button class="ts-item ts-ray ts-ray--sm" type="button" data-word={m} data-nofx aria-pressed="false">
@@ -160,7 +161,7 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
       }
     </div>
 
-    <div class="ts-vols" role="group" aria-label="音量" hidden>
+    <div class="ts-vols" role="group" aria-label={ui.volLabel} hidden>
       <svg class="ts-vol-arcs">
         {
           VOLS.map((v) => (
@@ -170,7 +171,7 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
               data-nofx
               tabindex="0"
               role="slider"
-              aria-label={`${v.wake} 音量`}
+              aria-label={ui.volOf(v.wake)}
               aria-valuemin="0"
               aria-valuemax="100"
               aria-valuenow="0"
@@ -189,7 +190,7 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
             <svg class={`ts-ico ts-ico-${v.id}`} viewBox="0 0 24 24" aria-hidden="true" set:html={ICON[v.id]} />
             <span class="ts-lab">
               {v.wake}
-              <small>{v.en}</small>
+              <small>{v.sub}</small>
             </span>
           </button>
         ))
@@ -197,87 +198,90 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
     </div>
 
     <!-- 设置：这一圈是分类，点一类，具体的项在再外一圈 -->
-    <div class="ts-ring" data-ring="set" role="group" aria-label="设置" hidden>
-      <button class="ts-item ts-ray" type="button" data-set-cat="ui" data-nofx aria-pressed="false">界面</button>
-      <button class="ts-item ts-ray" type="button" data-set-cat="read" data-nofx aria-pressed="false">阅读</button>
-      <button class="ts-item ts-ray" type="button" data-set-cat="ave" data-nofx aria-pressed="false">Ave</button>
+    <div class="ts-ring" data-ring="set" role="group" aria-label={ui.setLabel} hidden>
+      <button class="ts-item ts-ray" type="button" data-set-cat="ui" data-nofx aria-pressed="false">{ui.setUi}</button>
+      <button class="ts-item ts-ray" type="button" data-set-cat="read" data-nofx aria-pressed="false">{ui.setRead}</button>
+      <button class="ts-item ts-ray" type="button" data-set-cat="ave" data-nofx aria-pressed="false">{ui.setAve}</button>
     </div>
 
-    <div class="ts-ring" data-ring="set-ui" role="group" aria-label="界面" hidden>
+    <div class="ts-ring" data-ring="set-ui" role="group" aria-label={ui.setUi} hidden>
       <button class="ts-item ts-ray ts-opt" type="button" data-cursor-toggle data-nofx aria-pressed="false">
-        光标 · <b class="ts-v-off">自绘</b><b class="ts-v-on">系统</b>
+        {ui.cursorLabel} · <b class="ts-v-off">{ui.cursorCustom}</b><b class="ts-v-on">{ui.cursorSystem}</b>
       </button>
       <button class="ts-item ts-ray ts-opt" type="button" data-keep-face data-nofx aria-pressed="true">
-        记住面 · <b class="ts-v-on">开</b><b class="ts-v-off">关</b>
+        {ui.keepFaceLabel} · <b class="ts-v-on">{ui.on}</b><b class="ts-v-off">{ui.off}</b>
+      </button>
+      <button class="ts-item ts-ray ts-opt" type="button" data-lang-toggle={alt} data-nofx>
+        {ui.langLabel} · <b>{ui.langCurrent}</b>
       </button>
     </div>
 
-    <div class="ts-ring" data-ring="set-read" role="group" aria-label="阅读" hidden>
+    <div class="ts-ring" data-ring="set-read" role="group" aria-label={ui.setRead} hidden>
       <button class="ts-item ts-ray ts-opt" type="button" data-multi data-nofx>
-        多图 · <b data-multi-v>网格</b>
+        {ui.multiLabel} · <b data-multi-v>{ui.multiKinds[0][1]}</b>
       </button>
     </div>
 
     <!-- 各项的值与文案由 ave.ts 管（[data-ave-opt] / [data-ave-reset]）；这里写的是默认那档，免得脚本到之前空着 -->
-    <div class="ts-ring" data-ring="set-ave" role="group" aria-label="Ave" hidden>
+    <div class="ts-ring" data-ring="set-ave" role="group" aria-label={ui.setAve} hidden>
       <button class="ts-item ts-ray ts-opt" type="button" data-ave-toggle data-nofx aria-pressed="true">
-        说话？ · <b class="ts-v-on">好</b><b class="ts-v-off">不</b>
+        {ui.aveSpeak} · <b class="ts-v-on">{ui.aveYes}</b><b class="ts-v-off">{ui.aveNo}</b>
       </button>
       <button class="ts-item ts-ray ts-opt ts-ave-dep" type="button" data-ave-opt="chat" data-nofx>
-        闲聊？ · <b data-v>好</b>
+        {ui.aveChat} · <b data-v>{ui.aveYes}</b>
       </button>
       <button class="ts-item ts-ray ts-opt ts-ave-dep" type="button" data-ave-opt="page" data-nofx>
-        文章里？ · <b data-v>每次</b>
+        {ui.avePage} · <b data-v></b>
       </button>
       <button class="ts-item ts-ray ts-opt ts-ave-dep" type="button" data-ave-opt="reveal" data-nofx>
-        字幕 · <b data-v>逐字</b>
+        {ui.aveReveal} · <b data-v></b>
       </button>
       <button class="ts-item ts-ray ts-opt ts-ave-dep" type="button" data-ave-opt="hold" data-nofx>
-        停留 · <b data-v>常</b>
+        {ui.aveHold} · <b data-v></b>
       </button>
       <button class="ts-item ts-ray ts-opt ts-ave-dep" type="button" data-ave-opt="anchor" data-nofx>
-        位置 · <b data-v>就近</b>
+        {ui.aveAnchor} · <b data-v></b>
       </button>
       <button class="ts-item ts-ray ts-ave-dep" type="button" data-goto="sound" data-nofx>
-        音量 <small>→ 声音</small>
+        {ui.aveVol} <small>{ui.aveVolHint}</small>
       </button>
       <button class="ts-item ts-ray ts-opt" type="button" data-ave-reset data-nofx>
-        再认识一次 <b data-v></b>
+        {ui.aveReset} <b data-v></b>
       </button>
     </div>
   </div>
 
-  <section class="ts-sheet ts-sheet--bar" data-sheet="find" aria-label="寻找" hidden>
+  <section class="ts-sheet ts-sheet--bar" data-sheet="find" aria-label={ui.find} hidden>
     <input
       class="ts-field"
       type="search"
-      placeholder="标题、正文、标签里的字"
+      placeholder={ui.findPlaceholder}
       autocomplete="off"
       spellcheck="false"
-      aria-label="寻找"
+      aria-label={ui.find}
     />
     <p class="ts-count mono" aria-live="polite"></p>
   </section>
 
   {
     (
-      <section class="ts-sheet" data-sheet="page" aria-label="本页" hidden>
-        <p class="ts-h mono">目录 · CONTENTS</p>
+      <section class="ts-sheet" data-sheet="page" aria-label={ui.pageSheet} hidden>
+        <p class="ts-h mono">{ui.tocHeading}</p>
         <ol class="ts-toc" />
         <div class="ts-sec">
           <div class="ts-set">
-            <span>字号</span>
+            <span>{ui.fontSize}</span>
             <span class="ts-seg" data-key="size">
-              <button type="button" data-v="s">小</button>
-              <button type="button" data-v="m">中</button>
-              <button type="button" data-v="l">大</button>
+              <button type="button" data-v="s">{ui.sizeS}</button>
+              <button type="button" data-v="m">{ui.sizeM}</button>
+              <button type="button" data-v="l">{ui.sizeL}</button>
             </span>
           </div>
           <div class="ts-set">
-            <span>行距</span>
+            <span>{ui.lineHeight}</span>
             <span class="ts-seg" data-key="lead">
-              <button type="button" data-v="m">常</button>
-              <button type="button" data-v="l">疏</button>
+              <button type="button" data-v="m">{ui.leadM}</button>
+              <button type="button" data-v="l">{ui.leadL}</button>
             </span>
           </div>
         </div>
@@ -287,14 +291,14 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; en: string }[] = [
 
   {
     (
-      <nav class="ts-dock" aria-label="阅读底栏" data-nofx>
-        <a class="ts-dock-btn ts-dock-back" href="/articles/">← 返回</a>
-        <button type="button" class="ts-dock-btn ts-dock-page" aria-expanded="false">本页</button>
-        <button type="button" class="ts-dock-btn ts-dock-face" aria-pressed="false" aria-label="换面">
+      <nav class="ts-dock" aria-label={ui.dockLabel} data-nofx>
+        <a class="ts-dock-btn ts-dock-back" href={withLang('/articles/', lang)}>← {ui.back}</a>
+        <button type="button" class="ts-dock-btn ts-dock-page" aria-expanded="false">{ui.pageSheet}</button>
+        <button type="button" class="ts-dock-btn ts-dock-face" aria-pressed="false" aria-label={ui.dockFace}>
           <svg class="ts-ico ts-ico-face" viewBox="0 0 24 24" aria-hidden="true" set:html={ICON.face} />
-          <span class="ts-dock-face-t">换面</span>
+          <span class="ts-dock-face-t">{ui.dockFace}</span>
         </button>
-        <button type="button" class="ts-dock-btn ts-dock-star" aria-expanded="false" aria-label="更多工具">✦</button>
+        <button type="button" class="ts-dock-btn ts-dock-star" aria-expanded="false" aria-label={ui.moreTools}>✦</button>
       </nav>
     )
   }

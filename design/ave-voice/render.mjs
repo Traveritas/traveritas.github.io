@@ -62,8 +62,10 @@ const { AVE_LINES } = await import(pathToFileURL(LINES).href);
     台词表之外，再加上文章 / 项目 frontmatter 里自带的 ave:（id 与 src/lib/ave-page.ts 一致） */
 const jobs = [];
 for (const line of [...AVE_LINES, ...pageLines()]) {
-  jobs.push({ key: line.id, text: line.text, mood: line.mood });
+  if (line.text) jobs.push({ key: line.id, text: line.text, mood: line.mood });
   if (line.dream && line.dream !== line.text) jobs.push({ key: `${line.id}~dream`, text: line.dream, mood: line.mood });
+  if (line.en) jobs.push({ key: `${line.id}~en`, text: line.en, mood: line.mood });
+  if (line.dreamEn && line.dreamEn !== line.en) jobs.push({ key: `${line.id}~dream~en`, text: line.dreamEn, mood: line.mood });
 }
 const ids = new Set();
 for (const j of jobs) {
@@ -141,33 +143,47 @@ console.log(`[ave] 新渲染 ${made} 句，沿用 ${jobs.length - made} 句，�
     不引 YAML 库：值是单行字符串，两端的引号去掉即可。瞬间也扫（漫游里点开时说） */
 function pageLines() {
   const out = [];
+  const parseAve = (file, id, isEn) => {
+    const fm = readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fm) return null;
+    const rows = fm[1].split(/\r?\n/);
+    const i = rows.findIndex((r) => /^ave:/.test(r));
+    if (i < 0) return null;
+    const unq = (v) => v.trim().replace(/^(['"])(.*)\1$/, '$2');
+    const inline = unq(rows[i].slice(4));
+    if (inline) return isEn ? { id, en: inline } : { id, text: inline };
+    const line = { id };
+    for (const r of rows.slice(i + 1)) {
+      const m = r.match(/^\s+(\w+):\s*(.*)$/);
+      if (!m) break;
+      line[m[1]] = unq(m[2]);
+    }
+    if (!line.text) return null;
+    if (isEn) return { id, en: line.text, dreamEn: line.dream, mood: line.mood };
+    return line;
+  };
   for (const col of ['articles', 'projects', 'moments']) {
     const dir = join(ROOT, 'src/content', col);
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir)) {
       if (f.startsWith('_')) continue;
-      // 一个文件一篇（<id>.md），或一个文件夹一篇（<id>/index.md，配图放在旁边）
-      const file = /\.mdx?$/.test(f) ? join(dir, f) : ['index.md', 'index.mdx'].map((n) => join(dir, f, n)).find(existsSync);
-      if (!file) continue;
-      const fm = readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
-      if (!fm) continue;
-      const rows = fm[1].split(/\r?\n/);
-      const i = rows.findIndex((r) => /^ave:/.test(r));
-      if (i < 0) continue;
-      const unq = (v) => v.trim().replace(/^(['"])(.*)\1$/, '$2');
-      const id = `page:${col}/${f.replace(/\.mdx?$/, '')}`;
-      const inline = unq(rows[i].slice(4));
-      if (inline) {
-        out.push({ id, text: inline });
-        continue;
+      if (/\.mdx?$/.test(f)) {
+        const isEn = /\.en\.mdx?$/.test(f);
+        const base = f.replace(/(?:\.en)?\.mdx?$/, '');
+        const item = parseAve(join(dir, f), `page:${col}/${base}`, isEn);
+        if (item) out.push(item);
+      } else {
+        const zhFile = ['index.md', 'index.mdx'].map((n) => join(dir, f, n)).find(existsSync);
+        const enFile = ['index.en.md', 'index.en.mdx'].map((n) => join(dir, f, n)).find(existsSync);
+        if (zhFile) {
+          const item = parseAve(zhFile, `page:${col}/${f}`, false);
+          if (item) out.push(item);
+        }
+        if (enFile) {
+          const item = parseAve(enFile, `page:${col}/${f}`, true);
+          if (item) out.push(item);
+        }
       }
-      const line = { id };
-      for (const r of rows.slice(i + 1)) {
-        const m = r.match(/^\s+(\w+):\s*(.*)$/);
-        if (!m) break;
-        line[m[1]] = unq(m[2]);
-      }
-      if (line.text) out.push(line);
     }
   }
   return out;

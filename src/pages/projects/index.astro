@@ -5,10 +5,14 @@
    立方体就在列表里：平时停在第一行或悬停那行的通道里，拉开时落进面板里的空位、身后再亮起光。
    进场：每行前面先跑过一根发丝线，行跟着从左右交替滑进来。 */
 import Base from '../../layouts/Base.astro';
-import { entriesOf } from '../../lib/entries';
+import { entriesOf, entryLang, entrySlug, secLabel } from '../../lib/entries';
+import { langOf, statusLabel, uiOf, withLang } from '../../lib/i18n';
 import { plain, dot, strip } from '../../lib/text';
 
-const list = await entriesOf('projects');
+const lang = langOf(Astro.url);
+const ui = uiOf(lang);
+const sec = secLabel('projects', lang);
+const list = await entriesOf('projects', lang);
 const excerpt = (md = '') => {
   const t = strip(md)
     .split('\n')
@@ -19,9 +23,9 @@ const excerpt = (md = '') => {
 };
 ---
 
-<Base title="造物" place="list" sec="projects">
+<Base title={sec.main} place="list" sec="projects">
   <section class="list dr" data-list="projects">
-    <h1 class="dr-h1">造物</h1>
+    <h1 class="dr-h1">{sec.main}</h1>
     <i class="dr-x" data-x="projects" data-halo="projects" data-halo-k="0" aria-hidden="true"></i>
     <ol class="dr-rows">
       {
@@ -29,13 +33,15 @@ const excerpt = (md = '') => {
           const own = e.data.title;
           const flat = e.data.plainTitle ?? plain(own);
           const ex = excerpt(e.body);
+          const fallbackLang = entryLang(e) !== lang ? 'zh-CN' : undefined;
+          const slug = entrySlug(e);
           return (
             <li class="dr-row" style={`--i:${i};--side:${i % 2 ? 1 : -1}`}>
               <i class="dr-hair" aria-hidden="true" />
               <button type="button" class="dr-head" aria-expanded="false">
                 <span class="dr-lead mono">
                   <time datetime={e.data.date.toISOString()}>{dot(e.data.date)}</time>
-                  <span class="st">{plain(e.data.status)}</span>
+                  <span class="st">{statusLabel(plain(e.data.status), lang)}</span>
                 </span>
                 <span class="dr-seat" aria-hidden="true" />
                 <span class="dr-t">
@@ -46,7 +52,7 @@ const excerpt = (md = '') => {
                     </span>
                   )}
                 </span>
-                {e.data.description && <span class="dr-d">{plain(e.data.description)}</span>}
+                {e.data.description && <span class="dr-d" lang={fallbackLang}>{plain(e.data.description)}</span>}
                 <span class="dr-plus" aria-hidden="true" />
               </button>
               <div class="dr-drawer">
@@ -55,7 +61,7 @@ const excerpt = (md = '') => {
                     <span class="dr-slot" aria-hidden="true">
                       <i />
                     </span>
-                    <div class="dr-body">
+                    <div class="dr-body" lang={fallbackLang}>
                       {ex ? <p class="dr-ex">{ex}</p> : e.data.description && <p class="dr-ex dr-ex--d">{plain(e.data.description)}</p>}
                       <div class="dr-links">
                         {e.data.links.map((l) => (
@@ -65,8 +71,8 @@ const excerpt = (md = '') => {
                         ))}
                       </div>
                     </div>
-                    <a class="dr-go" href={`/projects/${e.id}/`}>
-                      进入这一件 <span>→</span>
+                    <a class="dr-go" href={withLang(`/projects/${slug}/`, lang)}>
+                      {ui.enterProject} <span>→</span>
                     </a>
                   </div>
                 </div>

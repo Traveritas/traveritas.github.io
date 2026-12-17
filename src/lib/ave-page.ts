@@ -48,6 +48,8 @@ export interface AvePageLine {
   id: string;
   text: string;
   dream?: string;
+  en?: string;
+  dreamEn?: string;
   face?: AveFace;
   mood?: AveMood;
   after?: number;
@@ -55,8 +57,10 @@ export interface AvePageLine {
 }
 
 /** frontmatter 的 ave → 一句台词；没写就是 null */
-export function avePageLine(collection: string, entryId: string, ave: AveField): AvePageLine | null {
+export function avePageLine(collection: string, entryId: string, ave: AveField, isEn = false): AvePageLine | null {
   if (!ave) return null;
   const line = typeof ave === 'string' ? { text: ave } : ave;
-  return { id: `page:${collection}/${entryId}`, ...line };
+  const id = `page:${collection}/${entryId}`;
+  if (isEn) return { id, ...line, en: line.text, dreamEn: line.dream };
+  return { id, ...line };
 }

@@ -23,6 +23,7 @@ import { getReality } from './reality';
 import { playFx, playVoice, preloadVoice, prefetchVoices } from './sound';
 import { reducedMotion } from './lib';
 import { createAveFlow } from './ave-flow';
+import { currentLang, stripLang } from '../lib/i18n';
 import { createAveStar, type AveStar } from './ave-star';
 import type { AvePageLine } from '../lib/ave-page';
 
@@ -80,40 +81,40 @@ const PREFS = {
   chat: {
     def: 'mid',
     opts: [
-      ['high', '好啊❤'],
-      ['mid', '好'],
-      ['low', '行'],
-      ['off', '不'],
+      ['high', '好啊❤', 'Sure❤'],
+      ['mid', '好', 'Yes'],
+      ['low', '行', 'Rare'],
+      ['off', '不', 'No'],
     ],
   },
   page: {
     def: 'always',
     opts: [
-      ['always', '每次'],
-      ['ever', '一次'],
-      ['off', '不'],
+      ['always', '每次', 'Always'],
+      ['ever', '一次', 'Once'],
+      ['off', '不', 'No'],
     ],
   },
   reveal: {
     def: 'step',
     opts: [
-      ['step', '逐字'],
-      ['whole', '整句'],
+      ['step', '逐字', 'Step'],
+      ['whole', '整句', 'Whole'],
     ],
   },
   hold: {
     def: 'mid',
     opts: [
-      ['short', '短'],
-      ['mid', '常'],
-      ['long', '长'],
+      ['short', '短', 'Short'],
+      ['mid', '常', 'Med'],
+      ['long', '长', 'Long'],
     ],
   },
   anchor: {
     def: 'on',
     opts: [
-      ['on', '就近'],
-      ['off', '角落'],
+      ['on', '就近', 'Near'],
+      ['off', '角落', 'Corner'],
     ],
   },
 } as const;
@@ -214,7 +215,7 @@ function isOff() {
 }
 
 /* ── 选句 ───────────────────────────────────────────── */
-const here = () => location.pathname;
+const here = () => stripLang(location.pathname);
 const pathHits = (p?: string) => !p || (p === '/' ? here() === '/' : here().startsWith(p));
 
 function fresh(line: AveLine) {
@@ -256,7 +257,19 @@ function cssDelay(name: string, fallbackMs: number) {
 }
 
 function clipOf(line: AveLine): { text: string; clip: AveVoiceClip | null } {
-  const dream = getReality() === 'dream' && !!line.dream;
+  const isDream = getReality() === 'dream';
+  const isEn = currentLang() === 'en';
+  if (isEn) {
+    const dreamEn = isDream && !!line.dreamEn;
+    const text = dreamEn ? line.dreamEn! : line.en ?? (isDream && line.dream ? line.dream : line.text);
+    const usesEn = dreamEn || !!line.en;
+    const key = usesEn
+      ? `${line.id}${dreamEn ? '~dream' : ''}~en`
+      : `${line.id}${isDream && line.dream ? '~dream' : ''}`;
+    const c = AVE_VOICE[key];
+    return { text, clip: c && c.text === text ? c : null };
+  }
+  const dream = isDream && !!line.dream;
   const text = dream ? line.dream! : line.text;
   const c = AVE_VOICE[dream ? `${line.id}~dream` : line.id];
   // 台词改了还没重渲染：声音对不上字，宁可不出声
@@ -710,14 +723,15 @@ function initToggle() {
 /** 设置里的各项：[data-ave-opt="<项>"] 点一下换到下一档，<b data-v> 写当前那档的字；
     [data-ave-reset] 再认识一次——忘掉说过的话和「来过」，下次进主页重新欢迎 */
 function initPrefs() {
+  const labelIdx = currentLang() === 'en' ? 2 : 1;
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ave-opt]')) {
     const k = b.dataset.aveOpt as PrefKey;
     if (!(k in PREFS)) continue;
     const v = b.querySelector<HTMLElement>('[data-v]');
-    const opts = PREFS[k].opts as readonly (readonly [string, string])[];
+    const opts = PREFS[k].opts as readonly (readonly [string, string, string])[];
     const paint = () => {
       const cur = pref(k);
-      if (v) v.textContent = opts.find(([x]) => x === cur)?.[1] ?? '';
+      if (v) v.textContent = opts.find(([x]) => x === cur)?.[labelIdx] ?? '';
     };
     paint();
     b.addEventListener('click', () => {
@@ -737,7 +751,7 @@ function initPrefs() {
       } catch {
         /* 清不掉就算了 */
       }
-      if (v) v.textContent = '好';
+      if (v) v.textContent = currentLang() === 'en' ? 'Done' : '好';
       clearTimeout(t);
       t = window.setTimeout(() => v && (v.textContent = ''), 1800);
     });
@@ -756,7 +770,8 @@ function readPages(el: HTMLElement): Record<string, AvePageLine> {
 
 /** 条目的地址 → 键：/articles/<id>/、/projects/<id>/、/moments/#<id> */
 function keyOfHref(href: string) {
-  const m = href.match(/^\/(articles|projects)\/([^/#?]+)/) || href.match(/^\/(moments)\/#(.+)$/);
+  const clean = stripLang(href);
+  const m = clean.match(/^\/(articles|projects)\/([^/#?]+)/) || clean.match(/^\/(moments)\/#(.+)$/);
   return m ? `${m[1]}/${decodeURIComponent(m[2])}` : '';
 }
 
@@ -765,7 +780,18 @@ function pageToLine(p: AvePageLine, after: number): AveLine | null {
   const mode = pref('page');
   if (mode === 'off') return null;
   const once = mode === 'ever' ? 'ever' : 'always';
-  return { id: p.id, text: p.text, dream: p.dream, face: p.face, mood: p.mood, at: p.at, once, when: { on: 'enter', path: here(), after: p.after ?? after } };
+  return {
+    id: p.id,
+    text: p.text,
+    dream: p.dream,
+    en: p.en,
+    dreamEn: p.dreamEn,
+    face: p.face,
+    mood: p.mood,
+    at: p.at,
+    once,
+    when: { on: 'enter', path: here(), after: p.after ?? after },
+  };
 }
 
 /** 漫游里点开的那一篇（reader.js 发 xm:read）：窗长大之后几秒说它自带的那句；
@@ -820,7 +846,12 @@ export function initAve(): void {
   initToggle();
   // 人声整包预取：她说的每一句都在这张表里（320 KB 全部），开声后一次取完，
   // 此后开口不再等网络和冷连接。没开声就一个字节都不取。
-  prefetchVoices(Object.values(AVE_VOICE).map((c) => c.src));
+  const wantEn = currentLang() === 'en';
+  prefetchVoices(
+    Object.entries(AVE_VOICE)
+      .filter(([k]) => (wantEn ? k.endsWith('~en') : !k.endsWith('~en')))
+      .map(([, c]) => c.src),
+  );
   const el = document.getElementById('ave');
   if (!el) return;
   root = el;

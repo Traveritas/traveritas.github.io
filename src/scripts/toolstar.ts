@@ -16,6 +16,7 @@ import { navigate } from 'astro:transitions/client';
 import { clamp, reducedMotion } from './lib';
 import { flipFrom, onRealityChange, type Reality } from './reality';
 import { getLevel, isLive, isSounding, onLevels, playFx, rememberLevel, setLevel, toggleLevel, type Channel } from './sound';
+import { currentLang, uiOf, withLang } from '../lib/i18n';
 
 const DEG = Math.PI / 180;
 const mod = (a: number, n: number) => ((a % n) + n) % n;
@@ -506,7 +507,7 @@ export function initToolstar() {
       v.fill.style.strokeDasharray = `${x.toFixed(4)} 1`;
       const n = Math.round(x * 100);
       v.g.setAttribute('aria-valuenow', String(n));
-      v.g.setAttribute('aria-valuetext', n ? `${n}%` : '关');
+      v.g.setAttribute('aria-valuetext', n ? `${n}%` : uiOf(currentLang()).off);
       v.g.classList.toggle('is-waiting', waiting);
       v.btn.setAttribute('aria-pressed', String(x > 0));
       v.btn.classList.toggle('is-live', live);
@@ -844,12 +845,12 @@ export function initToolstar() {
     for (const b of wordBtns) b.setAttribute('aria-pressed', String(has(ws, b.dataset.word!)));
     kick(); // 循环圈里的复制件在帧里跟着原件换高亮
   };
-  const toIndex = (q: string) => navigate(`/find/?q=${encodeURIComponent(q)}`);
+  const toIndex = (q: string) => navigate(`${withLang('/find/', currentLang())}?q=${encodeURIComponent(q)}`);
   let findT = 0;
   function find(q: string) {
     paintWords();
     if (!inFind()) {
-      count.textContent = q.trim() ? '回车 · 去找' : '';
+      count.textContent = q.trim() ? uiOf(currentLang()).findEnter : '';
       return;
     }
     clearTimeout(findT);
@@ -910,11 +911,7 @@ export function initToolstar() {
   /* 多图瞬间怎么排：网格 / 并排 / 轮播（点一下换到下一种）。阅读窗现读；窗面由 wander.js 收到 xm-multi 就地重画 */
   const multi = root.querySelector<HTMLButtonElement>('[data-multi]');
   if (multi) {
-    const KINDS = [
-      ['grid', '网格'],
-      ['row', '并排'],
-      ['car', '轮播'],
-    ];
+    const KINDS = uiOf(currentLang()).multiKinds;
     let cur = 0;
     try {
       const i = KINDS.findIndex(([k]) => k === localStorage.getItem('xm-multi'));
@@ -1008,8 +1005,8 @@ export function initToolstar() {
     const back = dock.querySelector<HTMLAnchorElement>('.ts-dock-back');
     const srcBack = document.querySelector<HTMLAnchorElement>('a.reback');
     if (back && srcBack) {
-      back.href = srcBack.getAttribute('href') || '/articles/';
-      const wakeLabel = (srcBack.querySelector('[data-true]')?.getAttribute('data-true') || srcBack.textContent || '返回').trim();
+      back.href = srcBack.getAttribute('href') || withLang('/articles/', currentLang());
+      const wakeLabel = (srcBack.querySelector('[data-true]')?.getAttribute('data-true') || srcBack.textContent || uiOf(currentLang()).back).trim();
       const dreamLabel = (srcBack.querySelector('[data-dream]')?.getAttribute('data-dream') || wakeLabel).trim();
       onRealityChange((r) => {
         back.textContent = `← ${r === 'dream' ? dreamLabel : wakeLabel}`;
@@ -1035,7 +1032,7 @@ export function initToolstar() {
       const faceTxt = dockFace.querySelector<HTMLElement>('.ts-dock-face-t');
       onRealityChange((r) => {
         dockFace.setAttribute('aria-pressed', String(r === 'wake'));
-        if (faceTxt) faceTxt.textContent = r === 'dream' ? '唤醒' : '入夜';
+        if (faceTxt) faceTxt.textContent = r === 'dream' ? uiOf(currentLang()).dockWake : uiOf(currentLang()).dockNight;
       });
       dockFace.addEventListener('click', () => {
         const r = dockFace.getBoundingClientRect();
@@ -1077,14 +1074,14 @@ export function initToolstar() {
     // 窄屏底栏的「返回」：回到这一处
     const dBack = dock?.querySelector<HTMLAnchorElement>('.ts-dock-back');
     if (dBack && back) {
-      dBack.href = back.getAttribute('href') || '/';
-      dBack.textContent = `← ${back.querySelector('span')?.textContent?.trim() || '返回'}`;
+      dBack.href = back.getAttribute('href') || withLang('/', currentLang());
+      dBack.textContent = `← ${back.querySelector('span')?.textContent?.trim() || uiOf(currentLang()).back}`;
     }
-    // 去处：当前这一处（主页只认 /）
+    // 去处：当前这一处（主页只认 / 或 /en/）
     const path = location.pathname;
     for (const a of goLinks) {
       const h = a.getAttribute('href') || '';
-      const on = !/^https?:/.test(h) && !h.endsWith('.xml') && (h === '/' ? path === '/' : path.startsWith(h));
+      const on = !/^https?:/.test(h) && !h.endsWith('.xml') && (h === '/' || h === '/en/' ? path === h : path.startsWith(h));
       on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
     }
     sync();

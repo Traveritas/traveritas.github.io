@@ -28,6 +28,7 @@ import { mountArticles } from './list-articles';
 import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
 import { createHomeTitle } from './title-home';
+import { LANG_KEY, currentLang, stripLang, swapLang, type Lang } from '../lib/i18n';
 
 type Sec = 'articles' | 'moments' | 'projects';
 type Place = 'home' | 'list' | 'read' | 'lost' | 'find' | 'tag' | 'gate';
@@ -178,7 +179,7 @@ function releasePulse() {
 
 /** 仅按目标路径预判地面平移与元素倾向，弱网等待时地面已先滑向目的地 */
 function routeHint(pathname: string): { k?: Sec; pan: [number, number]; gain: number } | null {
-  const p = pathname.replace(/\/+$/, '') || '/';
+  const p = stripLang(pathname).replace(/\/+$/, '') || '/';
   if (p === '/') return { pan: [0, 0], gain: 1 };
   if (p === '/gate') return { pan: [-1.3, 1.5], gain: 0.95 };
   if (p === '/find' || p.startsWith('/tags/')) return { pan: [1.6, 1.1], gain: 0.75 };
@@ -481,8 +482,16 @@ document.addEventListener('pointerout', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (e.defaultPrevented) return;
+  const langBtn = (e.target as Element).closest?.<HTMLElement>('[data-lang-toggle]');
+  if (langBtn) {
+    e.preventDefault();
+    const to = (langBtn.dataset.langToggle === 'en' ? 'en' : 'zh') as Lang;
+    store(LANG_KEY, to);
+    location.assign(swapLang(location.pathname, to, location.search, location.hash));
+    return;
+  }
   const a = (e.target as Element).closest?.<HTMLAnchorElement>(
-    'a[target="_blank"], a[href="/rss.xml"], [data-ring="go"] a[href^="http"]',
+    'a[target="_blank"], a[href="/rss.xml"], a[href="/en/rss.xml"], [data-ring="go"] a[href^="http"]',
   );
   if (a && !a.hasAttribute('data-gate')) playFx('outlink', { gain: 0.9 });
 });
@@ -689,7 +698,10 @@ function waitForReady(onProgress: (p: number) => void): Promise<void> {
   }
 
   if (withAudio) {
-    const voiceSrcs = Object.values(AVE_VOICE).map((c) => c.src);
+    const wantEn = currentLang() === 'en';
+    const voiceSrcs = Object.entries(AVE_VOICE)
+      .filter(([k]) => (wantEn ? k.endsWith('~en') : !k.endsWith('~en')))
+      .map(([, c]) => c.src);
     let setAudioProg: ((v: number) => void) | null = null;
     let initialAudioProg = 0;
     const audioPromise = preloadCoreAudio(night ? 'dream' : 'wake', voiceSrcs, (v) => {

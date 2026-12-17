@@ -3,27 +3,39 @@
 import { render } from 'astro:content';
 import { Image } from 'astro:assets';
 import Base from '../../layouts/Base.astro';
-import { SECS, ORDER, entriesOf, type Sec } from '../../lib/entries';
-import { plain, chars, minutes, dot } from '../../lib/text';
+import { ORDER, entriesOf, entryLang, entrySlug, secLabel, type Sec } from '../../lib/entries';
+import { langOf, statusLabel, tagLabel, uiOf, withLang } from '../../lib/i18n';
+import { plain, dot, readMeta } from '../../lib/text';
 
 export async function getStaticPaths() {
   const out: { params: { sec: Sec; slug: string }; props: { sec: Sec; i: number; list: Awaited<ReturnType<typeof entriesOf>> } }[] = [];
   for (const sec of ORDER) {
-    const list = await entriesOf(sec);
-    list.forEach((e, i) => out.push({ params: { sec, slug: e.id }, props: { sec, i, list } }));
+    const list = await entriesOf(sec, 'zh');
+    list.forEach((e, i) => out.push({ params: { sec, slug: entrySlug(e) }, props: { sec, i, list } }));
   }
   return out;
 }
 
+const lang = langOf(Astro.url);
+const ui = uiOf(lang);
 const { sec, i, list } = Astro.props as { sec: Sec; i: number; list: Awaited<ReturnType<typeof entriesOf>> };
+const secInfo = secLabel(sec, lang);
 const e = list[i] as any;
+const slug = entrySlug(e);
+const el = entryLang(e);
+const fallbackLang = el !== lang ? 'zh-CN' : undefined;
 const prev = list[i - 1] as any;
 const next = list[i + 1] as any;
 const { Content } = await render(e);
 const d = e.data;
 const imgs = (d.images ?? []).map((im: any) => ('src' in im && 'alt' in im ? im : { src: im, alt: '' }));
-const n = chars(e.body);
-const meta = [dot(d.date), d.status, sec === 'articles' ? `${n.toLocaleString()} 字 · 约 ${minutes(n)} 分钟` : ''].filter(Boolean).join(' · ');
+const meta = [
+  dot(d.date),
+  d.status ? statusLabel(d.status, lang) : '',
+  sec === 'articles' ? readMeta(e.body, el, lang).text : '',
+]
+  .filter(Boolean)
+  .join(' · ');
 const tags: string[] = d.tags ?? [];
 const label = (x: any) => x.data.plainTitle || plain(x.data.title || dot(x.data.date));
 ---
@@ -33,20 +45,20 @@ const label = (x: any) => x.data.plainTitle || plain(x.data.title || dot(x.data.
   description={d.description}
   place="read"
   sec={sec}
-  slug={e.id}
+  slug={slug}
   publishedTime={d.date}
   ogImage={imgs[0]?.src?.src}
 >
   <section class={`read read--${sec}`}>
-    <a class="back" href={`/${sec}/`} aria-label={`回到${SECS[sec].t}`}>
+    <a class="back" href={withLang(`/${sec}/`, lang)} aria-label={ui.backTo(secInfo.main)}>
       <i class="x x--back" data-x={sec}></i>
-      <span>{SECS[sec].t}</span>
+      <span>{secInfo.main}</span>
     </a>
-    <article class="sheet" data-glass="sheet">
+    <article class="sheet" data-glass="sheet" lang={fallbackLang}>
       <header>
         {d.title && <h1>{d.title}</h1>}
         {d.description && <p class="lede">{d.description}</p>}
-        <p class="meta mono">
+        <p class="meta mono" lang={ui.htmlLang}>
           {meta}
           {
             tags.length > 0 && (
@@ -55,7 +67,7 @@ const label = (x: any) => x.data.plainTitle || plain(x.data.title || dot(x.data.
                 {tags.map((t, j) => (
                   <>
                     {j > 0 && ' / '}
-                    <a href={`/tags/${t}/`}>{t}</a>
+                    <a href={withLang(`/tags/${t}/`, lang)}>{tagLabel(t, lang)}</a>
                   </>
                 ))}
               </>
@@ -91,7 +103,7 @@ const label = (x: any) => x.data.plainTitle || plain(x.data.title || dot(x.data.
       <footer>
         {
           prev ? (
-            <a href={`/${sec}/${prev.id}/`} class="pn">
+            <a href={withLang(`/${sec}/${entrySlug(prev)}/`, lang)} class="pn">
               <small class="mono">PREV</small>
               {label(prev)}
             </a>
@@ -101,7 +113,7 @@ const label = (x: any) => x.data.plainTitle || plain(x.data.title || dot(x.data.
         }
         {
           next ? (
-            <a href={`/${sec}/${next.id}/`} class="pn pn--n">
+            <a href={withLang(`/${sec}/${entrySlug(next)}/`, lang)} class="pn pn--n">
               <small class="mono">NEXT</small>
               {label(next)}
             </a>

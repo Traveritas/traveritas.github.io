@@ -1,10 +1,14 @@
 ---
 /* 主页：一根 14° 的线，三颗晶体挂在上面 = 三处 */
 import Base from '../layouts/Base.astro';
-import { SECS, ORDER, entriesOf } from '../lib/entries';
+import { ORDER, entriesOf, secLabel } from '../lib/entries';
+import { langOf, otherLang, swapLang, uiOf, withLang } from '../lib/i18n';
 import { pad } from '../lib/text';
 
-const counts = Object.fromEntries(await Promise.all(ORDER.map(async (k) => [k, (await entriesOf(k)).length])));
+const lang = langOf(Astro.url);
+const ui = uiOf(lang);
+const alt = otherLang(lang);
+const counts = Object.fromEntries(await Promise.all(ORDER.map(async (k) => [k, (await entriesOf(k, lang)).length])));
 ---
 
 <Base place="home">
@@ -13,30 +17,42 @@ const counts = Object.fromEntries(await Promise.all(ORDER.map(async (k) => [k, (
       <div class="title-stage">
         <h1 class="name">AveritA</h1>
       </div>
-      <p class="kick">的昼梦叙集</p>
+      <p class="kick">
+        {
+          ui.homeKickDream ? (
+            <span data-morph data-true={ui.homeKick} data-dream={ui.homeKickDream}>{ui.homeKick}</span>
+          ) : (
+            ui.homeKick
+          )
+        }
+      </p>
     </div>
     <div class="slash" aria-hidden="true"></div>
     <nav class="doors">
       {
-        ORDER.map((k, i) => (
-          <a class="door" href={`/${k}/`} data-sec={k} style={`--i:${i}`}>
-            <i class="x" data-x={k} />
-            <span class="door-t">
-              <span class="num">{['I', 'II', 'III'][i]}</span>
-              {SECS[k].t}
-            </span>
-            <span class="door-m mono">
-              {SECS[k].en} · {pad(counts[k])}
-            </span>
-          </a>
-        ))
+        ORDER.map((k, i) => {
+          const lab = secLabel(k, lang);
+          return (
+            <a class="door" href={withLang(`/${k}/`, lang)} data-sec={k} style={`--i:${i}`}>
+              <i class="x" data-x={k} />
+              <span class="door-t">
+                <span class="num">{['I', 'II', 'III'][i]}</span>
+                {lab.main}
+              </span>
+              <span class="door-m mono">
+                {lab.sub} · {pad(counts[k])}
+              </span>
+            </a>
+          );
+        })
       }
     </nav>
     {/* 左下星里「去处」也有这三处；主页右下再摆一行，在 Ave 下面 */}
-    <nav class="outs mono" aria-label="别处">
+    <nav class="outs mono" aria-label={ui.elsewhere}>
+      <a href={swapLang(Astro.url.pathname, alt)} data-lang-toggle={alt} data-astro-reload>{ui.langSwitch}</a>
       <a href="https://github.com/Traveritas" target="_blank" rel="noopener">GitHub</a>
-      <a href="/rss.xml">RSS</a>
-      <a href="/gate/" class="nx"><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1 11 8 6 15 1 8Z" /></svg>NEXUS</a>
+      <a href={ui.rssHref}>RSS</a>
+      <a href={withLang('/gate/', lang)} class="nx"><svg viewBox="0 0 12 16" aria-hidden="true"><path d="M6 1 11 8 6 15 1 8Z" /></svg>NEXUS</a>
     </nav>
   </section>
 </Base>

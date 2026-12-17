@@ -14,22 +14,27 @@
      字底下一条线跟着念出来的字长，最后两个字底下是她颜色的线头，念完在句尾碎成三截。
    · 没有 JS 就不出现（它不承载正文内容）；工具栏「设置」里可以关掉。
    ───────────────────────────────────────────────────────────── */
-import { getCollection } from 'astro:content';
 import { avePageLine, type AvePageLine } from '../../lib/ave-page';
+import { entriesOf, entryLang, entrySlug } from '../../lib/entries';
+import { uiOf, type Lang } from '../../lib/i18n';
 
 interface Props {
   /** 本页是哪一篇条目（<集合>/<条目 id>，随笔 / 项目自己那一整页）。
       条目页只说它自带的那一句，没写就不说，不拿版块的进页句子顶替 */
   entry?: string;
+  lang?: Lang;
 }
-const { entry } = Astro.props;
+const { entry, lang = 'zh' } = Astro.props;
+const ui = uiOf(lang);
 
-/* 所有条目自带的那一句，键 = <集合>/<条目 id> */
+/* 所有条目自带的那一句，键 = <集合>/<条目 slug>（英文条目用 ~en 区分语音键，未翻译时回退中文条目自带那句） */
 const pages: Record<string, AvePageLine> = {};
 for (const col of ['articles', 'projects', 'moments'] as const) {
-  for (const e of await getCollection(col, (x) => !x.data.draft)) {
-    const line = avePageLine(col, e.id, e.data.ave);
-    if (line) pages[`${col}/${e.id}`] = line;
+  for (const e of await entriesOf(col, lang)) {
+    const slug = entrySlug(e);
+    const el = entryLang(e);
+    const line = avePageLine(col, slug, e.data.ave, el === 'en');
+    if (line) pages[`${col}/${slug}`] = line;
   }
 }
 // 内联 JSON：把 < 转义，免得台词里的 </script> 提前收掉标签
@@ -54,7 +59,7 @@ const pagesJson = JSON.stringify(pages).replace(/</g, '\\u003c');
         <p class="ave-sr" role="status"></p>
       </div>
     </div>
-    <button class="ave-x" type="button" aria-label="收起">
+    <button class="ave-x" type="button" aria-label={ui.aveClose}>
       <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
         <path d="M2 2l6 6M8 2L2 8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"></path>
       </svg>

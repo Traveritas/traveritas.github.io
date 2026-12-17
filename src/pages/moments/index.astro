@@ -8,10 +8,14 @@
 import { Image } from 'astro:assets';
 import Base from '../../layouts/Base.astro';
 import Tags from '../../components/Tags.astro';
-import { entriesOf } from '../../lib/entries';
+import { entriesOf, entryLang, entrySlug, secLabel } from '../../lib/entries';
+import { langOf, uiOf, withLang } from '../../lib/i18n';
 import { plain, firstLine, dot } from '../../lib/text';
 
-const real = await entriesOf('moments');
+const lang = langOf(Astro.url);
+const ui = uiOf(lang);
+const sec = secLabel('moments', lang);
+const real = await entriesOf('moments', lang);
 // 时间轴从旧往新走（往右下 = 往后）
 const list = [...real].reverse();
 const imgsOf = (e: (typeof real)[number]) => e.data.images.map((im) => ('src' in im && 'alt' in im ? im : { src: im, alt: '' }));
@@ -27,17 +31,20 @@ const S = items.at(-1)!.d; // 能滚的长度：第一条到最后一条
 const L = d + 600;
 ---
 
-<Base title="闪念" place="list" sec="moments">
+<Base title={sec.main} place="list" sec="moments">
   <section class="tl" data-list="moments" style={`--L:${L};--S:${S}`}>
     <div class="tl-stage">
-      <h1 class="tl-h1">闪念</h1>
+      <h1 class="tl-h1">{sec.main}</h1>
       <i class="tl-x" data-x="moments" data-x-lock data-x-mask data-halo="moments" data-halo-lock="1" aria-hidden="true"></i>
       <div class="tl-world">
         <div class="tl-line" aria-hidden="true"></div>
         {
           items.map(({ e, k, imgs, first, d, up, hang }) => {
             const rawTitle = plain(e.data.title) || first;
-            const title = !e.data.title && rawTitle.length > 22 ? `${rawTitle.slice(0, 21)}…` : rawTitle;
+            const maxLen = entryLang(e) === 'en' ? 42 : 22;
+            const title = !e.data.title && rawTitle.length > maxLen ? `${rawTitle.slice(0, maxLen - 1)}…` : rawTitle;
+            const href = withLang(`/moments/${entrySlug(e)}/`, lang);
+            const fallbackLang = entryLang(e) !== lang ? 'zh-CN' : undefined;
             return (
               <div class:list={['tl-it', up ? 'up' : 'dn']} data-d={d} style={`--hang:${hang}px`}>
                 <span class="tl-tick" aria-hidden="true" />
@@ -45,7 +52,7 @@ const L = d + 600;
                 <div class="tl-arm">
                   <i class="tl-thread" aria-hidden="true" />
                   {imgs.length > 0 ? (
-                    <a class="tl-card tl-card--img" data-tone href={`/moments/${e.id}/`}>
+                    <a class="tl-card tl-card--img" data-tone href={href} lang={fallbackLang}>
                       <span class={`tl-pics n${Math.min(imgs.length, 4)}`}>
                         {imgs.slice(0, 4).map((im, j) => (
                           <Image
@@ -59,14 +66,15 @@ const L = d + 600;
                       </span>
                       <span class="tl-cap">
                         <span class="tl-t">{title}</span>
-                        {imgs.length > 1 && <span class="tl-n mono">{imgs.length} 张</span>}
+                        {imgs.length > 1 && <span class="tl-n mono">{ui.photos(imgs.length)}</span>}
                       </span>
                       <Tags tags={e.data.tags} />
                     </a>
                   ) : (
                     <a
                       class:list={['tl-card', 'tl-card--txt', e.data.tags.length === 0 && 'is-bare']}
-                      href={`/moments/${e.id}/`}
+                      href={href}
+                      lang={fallbackLang}
                     >
                       {e.data.tags.length > 0 && (
                         <span class="tl-txt-tags">

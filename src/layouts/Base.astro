@@ -9,7 +9,8 @@ import '../styles/lists.css';
 import Toolstar from '../components/chrome/Toolstar.astro';
 import Ave from '../components/chrome/Ave.astro';
 import Cursor from '../components/chrome/Cursor.astro';
-import { SECS, type Sec } from '../lib/entries';
+import { secLabel, type Sec } from '../lib/entries';
+import { langOf, stripLang, uiOf, withLang } from '../lib/i18n';
 
 interface Props {
   title?: string;
@@ -20,20 +21,25 @@ interface Props {
   publishedTime?: Date;
   ogImage?: string;
 }
+const lang = langOf(Astro.url);
+const ui = uiOf(lang);
 const {
   title,
-  description = '在即将醒来的那一瞬，世界究竟是在成形，还是正在融化？',
+  description = ui.siteDesc,
   place,
   sec,
   slug,
   publishedTime,
   ogImage,
 } = Astro.props;
-const NAME = 'AveritA 的昼梦叙集';
+const NAME = ui.siteName;
 const fullTitle = title ? `${title} · ${NAME}` : NAME;
 const isLost = place === 'lost';
 const siteHref = Astro.site ? new URL('/', Astro.site).href : undefined;
 const canonicalUrl = !isLost && Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
+const basePath = stripLang(Astro.url.pathname);
+const altZhUrl = !isLost && Astro.site ? new URL(basePath, Astro.site).href : undefined;
+const altEnUrl = !isLost && Astro.site ? new URL(withLang(basePath, 'en'), Astro.site).href : undefined;
 const ogImgUrl = !isLost && Astro.site ? new URL(ogImage || '/og-default.png', Astro.site).href : undefined;
 const ogType = place === 'read' && (sec === 'articles' || sec === 'moments') ? 'article' : 'website';
 const jsonLd =
@@ -47,7 +53,7 @@ const jsonLd =
             name: NAME,
             url: siteHref,
             description,
-            inLanguage: 'zh-CN',
+            inLanguage: ui.htmlLang,
           },
           {
             '@type': 'Person',
@@ -66,7 +72,7 @@ const jsonLd =
           headline: title || NAME,
           description,
           url: canonicalUrl,
-          inLanguage: 'zh-CN',
+          inLanguage: ui.htmlLang,
           ...(publishedTime ? { datePublished: publishedTime.toISOString() } : {}),
           ...(ogImgUrl ? { image: ogImgUrl } : {}),
           author: {
@@ -81,7 +87,7 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
 ---
 
 <!doctype html>
-<html lang="zh-CN" data-face="dream" transition:animate="none">
+<html lang={ui.htmlLang} data-lang={lang} data-face="dream" transition:animate="none">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -90,11 +96,15 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
     {isLost && <meta name="robots" content="noindex" />}
     <link rel="icon" type="image/svg+xml" href="/favicon-star.svg" />
     {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+    {altZhUrl && <link rel="alternate" hreflang="zh-CN" href={altZhUrl} />}
+    {altEnUrl && <link rel="alternate" hreflang="en" href={altEnUrl} />}
+    {altZhUrl && <link rel="alternate" hreflang="x-default" href={altZhUrl} />}
     {
       !isLost && (
         <>
           <meta property="og:site_name" content={NAME} />
-          <meta property="og:locale" content="zh_CN" />
+          <meta property="og:locale" content={ui.ogLocale} />
+          <meta property="og:locale:alternate" content={ui.ogLocaleAlt} />
           <meta property="og:type" content={ogType} />
           <meta property="og:title" content={fullTitle} />
           <meta property="og:description" content={description} />
@@ -117,7 +127,7 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
       )
     }
     {jsonLdHtml && <script type="application/ld+json" set:html={jsonLdHtml} />}
-    <link rel="alternate" type="application/rss+xml" title={NAME} href="/rss.xml" />
+    <link rel="alternate" type="application/rss+xml" title={ui.rssTitle} href={ui.rssHref} />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <link rel="stylesheet" href="/fonts/noto-serif-sc/font.css" />
     <noscript>
@@ -177,29 +187,29 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
         <div class="boot-bar" aria-hidden="true">
           <div id="boot-fill" class="boot-fill"></div>
         </div>
-        <button id="boot-skip" class="boot-skip" type="button" tabindex="-1" aria-hidden="true">跳过</button>
+        <button id="boot-skip" class="boot-skip" type="button" tabindex="-1" aria-hidden="true">{ui.skip}</button>
       </div>
     </div>
     <!-- 位置：AveritA ⟋ 这一处。分隔是一根跟 14° 那根线垂直的斜发丝。
          「这一处」不是链接，点它回到这一页的开头（site.ts 里发 crumb:top，长舞台的页自己收拾状态）；
          回名录交给读页自己的 .back。只有标签页的「寻找」还是链接（去寻找页） -->
-    <nav id="crumb" class="mono" aria-label="位置">
+    <nav id="crumb" class="mono" aria-label={ui.crumbLabel}>
       {
         place !== 'home' && (
           <>
-            <a href="/" class="brand">AveritA</a>
+            <a href={withLang('/', lang)} class="brand">AveritA</a>
             {sec && (
               <>
                 <i class="sep" aria-hidden="true" />
-                <button type="button" class="here" data-sec={sec} title="回到开头">
-                  {SECS[sec].t}
+                <button type="button" class="here" data-sec={sec} title={ui.backTop}>
+                  {secLabel(sec, lang).main}
                 </button>
               </>
             )}
             {place === 'gate' && (
               <>
                 <i class="sep" aria-hidden="true" />
-                <button type="button" class="here" title="回到开头">
+                <button type="button" class="here" title={ui.backTop}>
                   NEXUS
                 </button>
               </>
@@ -207,15 +217,15 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
             {place === 'find' && (
               <>
                 <i class="sep" aria-hidden="true" />
-                <button type="button" class="here" title="回到开头">
-                  寻找
+                <button type="button" class="here" title={ui.backTop}>
+                  {ui.find}
                 </button>
               </>
             )}
             {place === 'tag' && (
               <>
                 <i class="sep" aria-hidden="true" />
-                <a href="/find/">寻找</a>
+                <a href={withLang('/find/', lang)}>{ui.find}</a>
               </>
             )}
             {place === 'lost' && (
@@ -232,8 +242,8 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
     </nav>
     <main id="view"><slot /></main>
     <div id="chrome" transition:persist="chrome">
-      <Toolstar />
-      <Ave />
+      <Toolstar lang={lang} />
+      <Ave lang={lang} />
       <Cursor />
     </div>
     <script>

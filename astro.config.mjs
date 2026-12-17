@@ -11,31 +11,54 @@ import { fileURLToPath } from 'node:url';
 
 /* sitemap 的 lastmod：按 frontmatter 的 date 给（与旧站同一个做法）。配置里拿不到内容集合，直接读 md 头。
    详情页 = 该篇日期；目录页 = 该集合最新一篇；主页 = 全站最新一篇。草稿不计 */
+function readDate(file) {
+  if (!/\.mdx?$/.test(file) || !fs.existsSync(file)) return null;
+  const head = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  if (/^draft:\s*true\s*$/m.test(head)) return null;
+  const d = head.match(/^date:\s*['"]?([^'"\r\n]+)/m)?.[1];
+  return d && !Number.isNaN(Date.parse(d)) ? new Date(d) : null;
+}
 function contentDates(collection) {
   const dir = path.join(fileURLToPath(new URL('./src/content', import.meta.url)), collection);
-  const dates = new Map();
+  const zh = new Map();
+  const en = new Map();
   for (const name of fs.readdirSync(dir)) {
     if (name.startsWith('_')) continue;
     const full = path.join(dir, name);
-    const file = fs.statSync(full).isDirectory() ? path.join(full, 'index.md') : full;
-    if (!/\.mdx?$/.test(file) || !fs.existsSync(file)) continue;
-    const head = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
-    if (/^draft:\s*true\s*$/m.test(head)) continue;
-    const d = head.match(/^date:\s*['"]?([^'"\r\n]+)/m)?.[1];
-    if (d && !Number.isNaN(Date.parse(d))) dates.set(name.replace(/\.mdx?$/, ''), new Date(d));
+    if (fs.statSync(full).isDirectory()) {
+      const dz = readDate(path.join(full, 'index.md')) ?? readDate(path.join(full, 'index.mdx'));
+      const de = readDate(path.join(full, 'index.en.md')) ?? readDate(path.join(full, 'index.en.mdx'));
+      if (dz) zh.set(name, dz);
+      if (de) en.set(name, de);
+    } else if (/\.mdx?$/.test(name)) {
+      const d = readDate(full);
+      if (!d) continue;
+      if (/\.en\.mdx?$/.test(name)) en.set(name.replace(/\.en\.mdx?$/, ''), d);
+      else zh.set(name.replace(/\.mdx?$/, ''), d);
+    }
   }
-  return dates;
+  return { zh, en };
 }
 const LASTMOD = new Map();
-const allDates = [];
+const allZh = [];
+const allEn = [];
 for (const c of ['articles', 'projects', 'moments']) {
-  const dates = contentDates(c);
-  if (!dates.size) continue;
-  for (const [id, d] of dates) LASTMOD.set(`/${c}/${id}/`, d);
-  LASTMOD.set(`/${c}/`, new Date(Math.max(...dates.values())));
-  allDates.push(...dates.values());
+  const { zh, en } = contentDates(c);
+  if (zh.size) {
+    for (const [id, d] of zh) LASTMOD.set(`/${c}/${id}/`, d);
+    LASTMOD.set(`/${c}/`, new Date(Math.max(...zh.values())));
+    allZh.push(...zh.values());
+  }
+  const enMerged = new Map(zh);
+  for (const [id, d] of en) enMerged.set(id, d);
+  if (enMerged.size) {
+    for (const [id, d] of enMerged) LASTMOD.set(`/en/${c}/${id}/`, d);
+    LASTMOD.set(`/en/${c}/`, new Date(Math.max(...enMerged.values())));
+    allEn.push(...enMerged.values());
+  }
 }
-if (allDates.length) LASTMOD.set('/', new Date(Math.max(...allDates)));
+if (allZh.length) LASTMOD.set('/', new Date(Math.max(...allZh)));
+if (allEn.length) LASTMOD.set('/en/', new Date(Math.max(...allEn)));
 
 /* 旧站（漫游那一版）的静态快照：legacy/wander/ → /legacy/wander/（替换前由当时的 next/scripts/legacy-snapshot.mjs 生成，已定格）。
    不进 Astro 的路由：构建完原样拷进 dist，dev 时由这里直接伺服 */
@@ -64,6 +87,11 @@ const legacy = {
 
 export default defineConfig({
   site: 'https://traveritas.github.io',
+  i18n: {
+    defaultLocale: 'zh',
+    locales: ['zh', 'en'],
+    routing: { prefixDefaultLocale: false },
+  },
   // 钉死 IPv4（Mihomo TUN 在位时 localhost 先解析到 ::1）
   server: { host: '127.0.0.1', port: 4321 },
   markdown: {
@@ -79,7 +107,7 @@ export default defineConfig({
     legacy,
     // 寻找页是工具页、lab 是原型，都不进 sitemap；/legacy/ 不走 Astro 的路由，本来就不在里面
     sitemap({
-      filter: (page) => !/^\/(find|lab)\//.test(new URL(page).pathname),
+      filter: (page) => !/^\/(?:en\/)?(find|lab|404)\//.test(new URL(page).pathname),
       serialize(item) {
         const d = LASTMOD.get(decodeURI(new URL(item.url).pathname));
         return d ? { ...item, lastmod: d.toISOString() } : item;
