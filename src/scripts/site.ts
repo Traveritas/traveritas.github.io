@@ -219,6 +219,7 @@ function mount() {
   if (route.place === 'home') homeTitle?.mount(view, performance.now(), st.boot > 0);
   else homeTitle?.unmount();
   view.classList.remove('out');
+  document.getElementById('crumb')?.classList.remove('out');
   void view.offsetWidth;
   view.classList.add('in');
   st.panT = route.pan;
@@ -261,6 +262,7 @@ document.addEventListener('astro:before-preparation', (e) => {
     releasePulse();
     view.classList.remove('out');
     view.classList.add('in');
+    document.getElementById('crumb')?.classList.remove('out');
   };
   nav.signal?.addEventListener('abort', rollback, { once: true });
 
@@ -268,6 +270,8 @@ document.addEventListener('astro:before-preparation', (e) => {
   startPulse(true);
   view.classList.remove('in');
   view.classList.add('out');
+  const crumb = document.getElementById('crumb');
+  if (crumb?.childElementCount) crumb.classList.add('out');
   const load = nav.loader;
   nav.loader = async () => {
     await Promise.all([load(), new Promise((r) => setTimeout(r, 280))]);
