@@ -398,6 +398,7 @@ uniform vec2 uTexel;      // 1 / 纹理宽高
 uniform vec2 uEnter;      // x: 进场凝晶进度 0..1.6, y: 全局可见度 viewA
 uniform vec4 uPtr;        // xy: 指针在纹理中的 uv, z: 聚焦强度 0..1, w: 悬停字索引归一化(<0 无)
 uniform vec4 uPulse[4];   // 最多 4 道并发点击波纹：xy 波源 uv, z 进度 0..1, w 强度 0..1
+uniform vec4 uScatter;    // 连点过载散开：xy 触点 uv, z 散开度 0..1, w 瞬时冲量/微闪 0..1
 uniform vec4 uDot;        // xy: i 顶点 uv, z: i 悬停强度, w: 额外星芒增强
 uniform vec3 uTint;       // 门晶体呼应淡色
 ${PAL}
@@ -412,8 +413,11 @@ void main(){
 
   vec2 fc = gl_FragCoord.xy;
   float aspect = uBox.z / max(uBox.w, 1.0);
-  // 边缘柔裁，确保外框永不显露硬边
-  vec2 ef = smoothstep(vec2(0.0), vec2(0.03, 0.06), vUv) * smoothstep(vec2(0.0), vec2(0.03, 0.06), 1.0 - vUv);
+  float sc = uScatter.z;
+  float scBurst = uScatter.w;
+  // 边缘柔裁，确保外框永不显露硬边（散开成团时略微放宽羽化）
+  vec2 efW = mix(vec2(0.03, 0.06), vec2(0.08, 0.16), sc);
+  vec2 ef = smoothstep(vec2(0.0), efW, vUv) * smoothstep(vec2(0.0), efW, 1.0 - vUv);
   float edgeFade = ef.x * ef.y;
 
   // 基础字形、距离场与字索引
@@ -475,10 +479,12 @@ void main(){
   float entK = smoothstep(entDelay, entDelay + 0.52, uEnter.x);
   float entFlash = sin(clamp((uEnter.x - entDelay) / 0.52, 0.0, 1.0) * 3.14159) * (1.0 - smoothstep(0.78, 1.0, entK));
 
-  // 汇总「棱镜折射活跃度」与「像素融化度」
-  float prismK = clamp(sweepBand * 0.78 + ptrFocus * 0.75 + ptrPrism * 0.65 + twinGlow * 0.62 + twinPrism * 0.55 + ringFlash * 1.15 + entFlash * 0.85, 0.0, 1.45);
+  // 汇总「棱镜折射活跃度」与「像素融化度」（含连点过载散开的径向错峰）
+  float scDist = length((vUv - uScatter.xy) * vec2(aspect, 1.0));
+  float scStagger = sc > 0.001 ? clamp(sc * 1.42 - scDist * 0.16, 0.0, 1.0) : 0.0;
+  float prismK = clamp(sweepBand * 0.78 + ptrFocus * 0.75 + ptrPrism * 0.65 + twinGlow * 0.62 + twinPrism * 0.55 + ringFlash * 1.15 + entFlash * 0.85 + scBurst * 0.95, 0.0, 1.45);
   float coarseK = clamp((uCoarse - 1.0) / 5.5, 0.0, 1.0);
-  float dissolve = clamp((1.0 - entK) * 1.12 + ringDis * 1.18 + coarseK * 0.92, 0.0, 1.0);
+  float dissolve = clamp((1.0 - entK) * 1.12 + ringDis * 1.18 + coarseK * 0.92 + scStagger * 1.18, 0.0, 1.0);
   float solidK = 1.0 - smoothstep(0.22, 0.72, dissolve);
 
   // 像素态：严格锁在地面 4px Bayer 格上（只在进场、点击波、换面粗化及 14° 光带余韵时出现——静息边缘 100% 锐利干净）
@@ -495,18 +501,36 @@ void main(){
   float gap = step(inC.x, 1.0 / cellPx) + step(inC.y, 1.0 / cellPx);
   float cellGridAtten = 1.0 - min(gap, 1.0) * mix(0.14, 0.05, uDay);
 
-  // 融化漂移：沿 14° 细风方向散出几格
+  // 融化漂移：沿 14° 细风方向散出几格；过载散开时打散为缓慢旋浮的一团微尘
   float driftAmt = dissolve * 0.028 + sweepWake * 0.008;
   vec2 windDrift = vec2(0.9703, 0.2419) * driftAmt * (0.25 + cellRand * 1.15);
-  vec4 tc = texture(uTitle, clamp(uvCell - windDrift, vec2(0.0), vec2(1.0)));
+  float cellSeed = h12(cellId);
+  float cellSeed2 = h12(cellId + vec2(41.7, 19.3));
+  vec2 scOffset = vec2(0.0);
+  if (sc > 0.001) {
+    float ang = cellSeed * 6.2831853 + uSmooth * (0.38 + cellSeed2 * 0.42) * (cellSeed > 0.5 ? 1.0 : -1.0);
+    float rad = (0.28 + cellSeed2 * 0.95) * (sc + scBurst * 0.22);
+    vec2 swirl = vec2(cos(ang), sin(ang)) * rad * vec2(0.075, 0.19);
+    vec2 fromClick = uvCell - uScatter.xy;
+    float fcLen = max(length(fromClick * vec2(aspect, 1.0)), 0.08);
+    vec2 push = normalize(fromClick + vec2(1e-4)) * (0.045 / (0.35 + fcLen)) * (sc + scBurst * 0.35) * vec2(0.65, 1.45);
+    // 轻微向标题中心拢回，使碎尘悬成松散的一团而非贴边铺平
+    vec2 gather = (vec2(0.5, 0.5) - uvCell) * (0.14 * sc);
+    scOffset = swirl + push + gather;
+  }
+  vec4 tc = texture(uTitle, clamp(uvCell - windDrift - scOffset, vec2(0.0), vec2(1.0)));
   float sdCell = (tc.g - 0.5) * 2.0;
 
-  // 仅在主动融化（进场 / 点击涟漪 / 换面）或 14° 光带刚掠过的极薄尾迹处显露稀疏像素微尘
-  float phaseDust = smoothstep(0.26, -0.18, sdCell) * (0.42 + 0.58 * (1.0 - dissolve * 0.45)) * smoothstep(0.05, 0.36, dissolve);
-  float wakeSpark = smoothstep(0.24, -0.02, sdCell) * smoothstep(-0.12, 0.04, sdCell) * sweepWake * 0.42 * (1.0 - ptrFocus * 0.8);
-  float dustProb = clamp(max(phaseDust, wakeSpark) + ringDis * smoothstep(0.32, -0.22, sdCell) * 0.55, 0.0, 0.98);
+  // 仅在主动融化（进场 / 点击涟漪 / 换面 / 过载散开）或 14° 光带刚掠过的极薄尾迹处显露稀疏像素微尘
+  float phaseDust = smoothstep(0.26 + sc * 0.22, -0.18, sdCell) * (0.42 + 0.58 * (1.0 - dissolve * 0.45)) * smoothstep(0.05, 0.36, dissolve);
+  float wakeSpark = smoothstep(0.24, -0.02, sdCell) * smoothstep(-0.12, 0.04, sdCell) * sweepWake * 0.42 * (1.0 - ptrFocus * 0.8) * (1.0 - sc);
+  vec2 clP = (uvCell - vec2(0.5, 0.5)) * vec2(1.05, 1.35);
+  float clEnv = 1.0 - smoothstep(0.18, 0.64, length(clP));
+  float clTwinkle = 0.72 + 0.28 * sin(uSmooth * 2.1 + cellSeed * 19.3 + cellSeed2 * 7.1);
+  float scDust = sc * clEnv * (0.34 + 0.52 * smoothstep(0.45, -0.15, sdCell)) * clTwinkle;
+  float dustProb = clamp(max(max(phaseDust, wakeSpark), scDust) + ringDis * smoothstep(0.32, -0.22, sdCell) * 0.55, 0.0, 0.98);
   float dustOn = step(bay, dustProb);
-  float grainA = dustOn * clamp(max(phaseDust * 1.15, wakeSpark * 1.45), 0.0, 0.94) * edgeFade;
+  float grainA = dustOn * clamp(max(max(phaseDust * 1.15, wakeSpark * 1.45), scDust * 1.18), 0.0, 0.94) * edgeFade;
   vec3 grainNight = mix(uP[2], mix(uP[3], vec3(0.96, 0.94, 1.0), 0.5), clamp(cellFlow * 0.75 + prismK * 0.4, 0.0, 1.0));
   grainNight = mix(grainNight, uTint, 0.28) * cellGridAtten;
   vec3 grainDay = mix(vec3(0.25, 0.26, 0.40), vec3(0.48, 0.50, 0.65), cellFlow) * cellGridAtten;
@@ -1001,6 +1025,7 @@ export function createGround(canvas) {
       gl.uniform2f(P5.u.uEnter, T.enter, T.alpha);
       gl.uniform4f(P5.u.uPtr, T.ptr[0], T.ptr[1], T.ptr[2], T.ptr[3]);
       gl.uniform4fv(P5.u.uPulse, T.pulses);
+      gl.uniform4f(P5.u.uScatter, T.scatter[0], T.scatter[1], T.scatter[2], T.scatter[3]);
       gl.uniform4f(P5.u.uDot, T.dot[0], T.dot[1], T.dot[2], T.dot[3]);
       gl.uniform3f(P5.u.uTint, T.tint[0], T.tint[1], T.tint[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 6);

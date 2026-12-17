@@ -85,9 +85,9 @@ export function bakeTitleTexture(stage: HTMLElement): TitleBake | null {
   const rect = stage.getBoundingClientRect();
   if (rect.width < 24 || rect.height < 12) return null;
 
-  // 外扩留白：容下浮动折射影、点击碎晶微尘漂移与 i 点星芒
-  const padX = Math.round(Math.max(28, rect.width * 0.06));
-  const padY = Math.round(Math.max(24, rect.height * 0.18));
+  // 外扩留白：容下浮动折射影、点击碎晶微尘漂移、连点散开微尘团与 i 点星芒
+  const padX = Math.round(Math.max(32, rect.width * 0.085));
+  const padY = Math.round(Math.max(30, rect.height * 0.28));
   const boxW = Math.ceil(rect.width) + padX * 2;
   const boxH = Math.ceil(rect.height) + padY * 2;
 

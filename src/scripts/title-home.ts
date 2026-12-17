@@ -6,12 +6,12 @@
        1. 指针靠近：局部 14° 折光棱镜聚焦 + 晶面折痕提亮
        2. 双 A 镜像共鸣：悬停首 A 或末 A，对岸 A 同步折光，顶部镜像光弧悄然亮起
        3. i 顶四芒晶星：悬停 i 时四芒星轻旋 45° 并绽放光针
-       4. 点击 / 轻触：自触点沿 14° 铺开 Bayer 像素碎晶涟漪，瞬息融化再重凝
-       5. 三门呼应：悬停断章 / 闪念 / 造物时，标题折射内里染上对应淡色
+       4. 点击 / 轻触：自触点沿 14° 铺开 Bayer 像素碎晶涟漪，瞬息融化再重凝（最多 4 道并发）
+       5. 连点过载彩蛋：4 道涟漪尚未散尽时再点（第 5 下），标题会散成一团漂浮像素微尘，期间不响应点击与悬停特效，随后自动重凝恢复
+       6. 三门呼应：悬停断章 / 闪念 / 造物时，标题折射内里染上对应淡色
    ───────────────────────────────────────────────────────────── */
 
 import { bakeTitleTexture, type TitleBake } from './title-sdf';
-import { playFx } from './sound';
 
 export interface TitleGroundApi {
   setTitleTexture: (data: Uint8Array, w: number, h: number) => void;
@@ -27,6 +27,7 @@ export interface TitleDrawPayload {
   smooth: number;
   ptr: [number, number, number, number];
   pulses: Float32Array;
+  scatter: [number, number, number, number];
   dot: [number, number, number, number];
   tint: [number, number, number];
 }
@@ -47,9 +48,14 @@ export interface HomeTitleController {
 }
 
 const BASE_TINT: [number, number, number] = [0.92, 0.89, 1.0];
-const PULSE_MS = 1380;
+const PULSE_MS = 920;
 const ENTER_MS = 1280;
 const MAX_PULSES = 4;
+// 连点过载彩蛋节奏（总计 3.6s：散开 → 静悬成团 → 缓速重凝）
+const SCATTER_BURST_MS = 520;
+const SCATTER_HOLD_MS = 1480;
+const SCATTER_RECOVER_MS = 1600;
+const SCATTER_TOTAL_MS = SCATTER_BURST_MS + SCATTER_HOLD_MS + SCATTER_RECOVER_MS;
 
 interface PulseWave {
   u: number;
@@ -74,9 +80,14 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
   let iHover = 0;
   let starBoost = 0;
 
-  // 4 道并发点击碎晶涟漪（连点叠加，旧波自然演完不重置）
+  // 4 道并发点击碎晶涟漪（未满时叠放；全满后再点则触发散开彩蛋，不抢占旧波）
   const waves: PulseWave[] = Array.from({ length: MAX_PULSES }, () => ({ u: 0.5, v: 0.5, start: -1e9, active: false }));
   const pulseBuf = new Float32Array(MAX_PULSES * 4);
+  // 过载散开态（xy 触点 uv，start 起始时刻，active 是否处于冷却/重凝周期）
+  let scatterActive = false;
+  let scatterStart = -1e9;
+  let scatterU = 0.5;
+  let scatterV = 0.5;
   const tint: [number, number, number] = [...BASE_TINT];
 
   function refreshRect() {
@@ -104,23 +115,35 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
   function onClick(e: MouseEvent) {
     if (!stage || !bake || !ready) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const now = performance.now();
+    // 散开与重凝期间不响应任何点击特效，等待自动恢复
+    if (scatterActive) {
+      if (now - scatterStart < SCATTER_TOTAL_MS) return;
+      scatterActive = false;
+    }
     refreshRect();
     const x0 = rect.left - bake.padX;
     const y0 = rect.top - bake.padY;
     const u = Math.max(0.05, Math.min(0.95, (e.clientX - x0) / Math.max(bake.boxW, 1)));
     const v = Math.max(0.1, Math.min(0.9, (e.clientY - y0) / Math.max(bake.boxH, 1)));
-    // 优先用空闲槽位；全满时只复用最早发起（最接近淡出）的那一道
-    let slot = waves.find((w) => !w.active);
+    // 先回收已到期但尚未在下一帧清理的槽位，避免临界点误触发散开
+    for (const w of waves) {
+      if (w.active && now - w.start >= PULSE_MS) w.active = false;
+    }
+    const slot = waves.find((w) => !w.active);
     if (!slot) {
-      slot = waves.reduce((oldest, cur) => (cur.start < oldest.start ? cur : oldest), waves[0]);
+      // 4 道涟漪仍在场时触发第 5 次点击：散成一团微尘并进入冷却恢复（旧波随散开自然融去）
+      scatterActive = true;
+      scatterStart = now;
+      scatterU = u;
+      scatterV = v;
+      return;
     }
     slot.u = u;
     slot.v = v;
-    slot.start = performance.now();
+    slot.start = now;
     slot.active = true;
     starBoost = 1;
-    const pan = Math.max(-0.35, Math.min(0.35, (e.clientX / Math.max(innerWidth, 1) - 0.5) * 0.6));
-    playFx('hover', { gain: 0.72, jitter: 0.02, pan });
   }
 
   function unmount() {
@@ -142,6 +165,8 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
     starBoost = 0;
     for (const w of waves) w.active = false;
     pulseBuf.fill(0);
+    scatterActive = false;
+    scatterStart = -1e9;
   }
 
   function mount(root: Element, now: number, isBoot: boolean) {
@@ -196,7 +221,33 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
       else enter = Math.max(0, Math.min(1.6, ((now - enterStart) / ENTER_MS) * 1.6));
     }
 
-    // 2) 指针聚焦、悬停字符与双 A 镜像共鸣
+    // 1.5) 连点过载散开进度（scatterAmt: 0..1，burst: 瞬时冲量/微闪 0..1）
+    let scatterAmt = 0;
+    let scatterBurst = 0;
+    if (scatterActive) {
+      if (reduced) {
+        scatterActive = false;
+      } else {
+        const elapsed = Math.max(0, now - scatterStart);
+        if (elapsed >= SCATTER_TOTAL_MS) {
+          scatterActive = false;
+        } else if (elapsed < SCATTER_BURST_MS) {
+          const t = elapsed / SCATTER_BURST_MS;
+          scatterAmt = 1 - Math.pow(1 - t, 3);
+          scatterBurst = Math.sin(t * Math.PI);
+        } else if (elapsed < SCATTER_BURST_MS + SCATTER_HOLD_MS) {
+          scatterAmt = 1;
+        } else {
+          const t = (elapsed - SCATTER_BURST_MS - SCATTER_HOLD_MS) / SCATTER_RECOVER_MS;
+          const ease = t * t * (3 - 2 * t);
+          scatterAmt = 1 - ease;
+          scatterBurst = Math.sin(t * Math.PI) * 0.45;
+        }
+      }
+    }
+    const calm = 1 - scatterAmt;
+
+    // 2) 指针聚焦、悬停字符与双 A 镜像共鸣（散开期间收敛为静息，不响应交互特效）
     const mx = mouse[0];
     const my = mouse[1];
     const rawU = (mx - x) / Math.max(w, 1);
@@ -204,7 +255,7 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
     const dxOut = Math.max(rect.left - mx, 0, mx - (rect.left + rect.width));
     const dyOut = Math.max(rect.top - my, 0, my - (rect.top + rect.height));
     const distOut = Math.hypot(dxOut, dyOut);
-    const near = reduced ? 0 : Math.max(0, 1 - distOut / 96);
+    const near = reduced || scatterActive ? 0 : Math.max(0, 1 - distOut / 96);
     const focusT = near * near * (3 - 2 * near);
 
     if (focusT > 0.01) {
@@ -213,10 +264,10 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
       ptr.u += (cu - ptr.u) * k(11);
       ptr.v += (cv - ptr.v) * k(11);
     }
-    ptr.focus += (focusT - ptr.focus) * k(focusT > ptr.focus ? 8 : 4.5);
+    ptr.focus += (focusT - ptr.focus) * k(focusT > ptr.focus ? 8 : 5.5);
 
     let hovIdx = -1;
-    if (distOut < 20 && bake.charCenters.length) {
+    if (!scatterActive && distOut < 20 && bake.charCenters.length) {
       let bestD = Infinity;
       for (let i = 0; i < bake.charCenters.length; i++) {
         const d = Math.abs(rawU - bake.charCenters[i][0]);
@@ -232,11 +283,11 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
     const dotDx = (rawU - bake.dotUv[0]) * w;
     const dotDy = (rawV - bake.dotUv[1]) * h;
     const dotDist = Math.hypot(dotDx, dotDy);
-    const wantI = reduced ? 0 : hovIdx === 4 ? 1 : Math.max(0, 1 - dotDist / 72);
+    const wantI = reduced || scatterActive ? 0 : hovIdx === 4 ? 1 : Math.max(0, 1 - dotDist / 72);
     iHover += (wantI - iHover) * k(7);
-    starBoost += (0 - starBoost) * k(3.0);
+    starBoost += (0 - starBoost) * k(scatterActive ? 8.0 : 3.0);
 
-    // 3) 4 道并发点击 14° 碎晶波纹
+    // 3) 4 道并发点击 14° 碎晶波纹（若已触发散开，旧波随 scatterAmt 平滑淡入微尘而不突兀消失）
     for (let i = 0; i < MAX_PULSES; i++) {
       const wv = waves[i];
       const o4 = i * 4;
@@ -251,7 +302,7 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
         } else {
           const t = Math.max(0, elapsed / PULSE_MS);
           const p = 1 - Math.pow(1 - t, 1.65);
-          const s = Math.sin(Math.min(1, t * 5) * (Math.PI * 0.5));
+          const s = Math.sin(Math.min(1, t * 5) * (Math.PI * 0.5)) * (0.15 + 0.85 * calm);
           pulseBuf[o4] = wv.u;
           pulseBuf[o4 + 1] = wv.v;
           pulseBuf[o4 + 2] = p;
@@ -284,6 +335,7 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
       smooth: reduced ? 0 : smoothTime,
       ptr: [ptr.u, ptr.v, ptr.focus, ptr.letter],
       pulses: pulseBuf,
+      scatter: [scatterU, scatterV, scatterAmt, scatterBurst],
       dot: [bake.dotUv[0], bake.dotUv[1], iHover, starBoost],
       tint: [tint[0], tint[1], tint[2]],
     };
