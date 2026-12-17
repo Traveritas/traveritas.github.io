@@ -1,6 +1,6 @@
 import { playFx } from './sound';
 
-/** 造物（抽屉行）：同步把立方体锚点放到第一行通道上，并处理抽屉展开与临界阻尼追踪 */
+/** 造物（抽屉行）：同步把立方体锚点放到第一行通道上，并处理抽屉展开与弹簧追踪 */
 export function mountProjects(root: HTMLElement): () => void {
   const ac = new AbortController();
   const sig = { signal: ac.signal };
@@ -49,7 +49,9 @@ export function mountProjects(root: HTMLElement): () => void {
   );
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const W = 8.5;
+  const W = 16; // 角频率：起步干脆、加速有力（配合 dr-x 的 data-x-lock，不再被 site.ts 二次滞后抹平）
+  const Z = 0.76; // 位置阻尼比：轻度欠阻尼（约 2.5% 微过冲），落位有收刹的劲头而不显弹跳
+  const ZS = 1; // 尺寸阻尼比：临界阻尼，展开收起抽屉时缩放稳妥不抖
   let px = NaN;
   let py = 0;
   let ps = 64;
@@ -97,13 +99,20 @@ export function mountProjects(root: HTMLElement): () => void {
       ps = ts;
       vx = vy = vs = 0;
     } else {
-      const step = (p: number, v: number, t: number) => v + (W * W * (t - p) - 2 * W * v) * dt;
-      vx = step(px, vx, tx);
-      vy = step(py, vy, ty);
-      vs = step(ps, vs, ts);
-      px += vx * dt;
-      py += vy * dt;
-      ps += vs * dt;
+      // 子步半隐式欧拉，保证高刚度弹簧在不同刷新率或偶发掉帧下手感一致
+      const n = Math.max(1, Math.ceil(dt / 0.008));
+      const h = dt / n;
+      const k = W * W;
+      const dp = 2 * Z * W;
+      const ds = 2 * ZS * W;
+      for (let i = 0; i < n; i++) {
+        vx += (k * (tx - px) - dp * vx) * h;
+        vy += (k * (ty - py) - dp * vy) * h;
+        vs += (k * (ts - ps) - ds * vs) * h;
+        px += vx * h;
+        py += vy * h;
+        ps += vs * h;
+      }
     }
 
     const arrived = open ? Math.max(0, 1 - (Math.hypot(tx - px, ty - py) + Math.abs(ts - ps)) / 24) : 0;
