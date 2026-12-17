@@ -87,9 +87,9 @@
 
 ### 导航与版块映射
 2026-11-25 重做版起，三处版块名固定使用梦面定名（路径仍与集合名一致）：
-- **断章 (`articles`)**：`ESSAYS`（随笔长文）
-- **闪念 (`moments`)**：`MOMENTS`（图文散页与短句）
-- **造物 (`projects`)**：`PROJECTS`（项目展墙）
+- **断章 (`articles`)**：`FRAGMENTS`（随笔长文）
+- **闪念 (`moments`)**：`GLIMPSES`（图文散页与短句）
+- **造物 (`projects`)**：`ARTIFACTS`（项目展墙）
 - **NEXUS 的门 (`gate`)**：`/gate/`（旧路径 `/about` 自动重定向至此）
 
 

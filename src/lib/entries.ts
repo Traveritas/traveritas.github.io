@@ -3,9 +3,9 @@ import { baseEntryId, isEnEntryId, withLang, type Lang } from './i18n';
 
 /* 三处：路径名 = 集合名；名字定为梦面那一个 */
 export const SECS = {
-  articles: { t: '断章', en: 'ESSAYS', ave: 'articles-enter' },
-  moments: { t: '闪念', en: 'MOMENTS', ave: 'moments-enter' },
-  projects: { t: '造物', en: 'PROJECTS', ave: 'projects-enter' },
+  articles: { t: '断章', en: 'FRAGMENTS', ave: 'articles-enter' },
+  moments: { t: '闪念', en: 'GLIMPSES', ave: 'moments-enter' },
+  projects: { t: '造物', en: 'ARTIFACTS', ave: 'projects-enter' },
 } as const;
 export type Sec = keyof typeof SECS;
 export const ORDER: Sec[] = ['articles', 'moments', 'projects'];
