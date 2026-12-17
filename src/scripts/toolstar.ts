@@ -53,6 +53,8 @@ class Ring {
   lo = 0;
   hi = 90;
   P = 0;
+  minOffset = 0;
+  maxOffset = 0;
   offset = 0;
   target = 0;
   alpha = 0;
@@ -87,6 +89,18 @@ class Ring {
     this.hi = this.loop ? Math.min(82, 90 + m - 10) : 90 + m;
     this.start = this.startPref ?? (this.loop ? Math.min(78, this.hi - 4) : Math.min(84, this.hi - 6));
     const N = this.originals.length;
+    this.minOffset = 0;
+    this.maxOffset = 0;
+    if (!this.loop && N && this.originals[0].classList.contains('ts-ray')) {
+      const first = this.start;
+      const last = this.start - (N - 1 + (this.gapAfter >= 0 && N - 1 > this.gapAfter ? 0.7 : 0)) * this.step;
+      this.minOffset = -first;
+      this.maxOffset = -last;
+      if (this.visible) {
+        this.target = clamp(this.target, this.minOffset, this.maxOffset);
+        this.offset = clamp(this.offset, this.minOffset, this.maxOffset);
+      }
+    }
     for (const it of this.items) if (it.src) it.el.remove();
     this.items = this.originals.map((el, i) => ({ el, k: i, ray: el.classList.contains('ts-ray') }));
     if (!this.loop || !N) {
@@ -162,12 +176,13 @@ class Ring {
     this.el.hidden = false;
     this.measure();
     this.alphaTo = 1;
-    this.target = 0;
-    this.lastDetent = 0;
-    if (this.alpha === 0) this.offset = rm ? 0 : -50;
+    this.target = this.P ? 0 : clamp(0, this.minOffset, this.maxOffset);
+    this.lastDetent = this.detent();
+    if (this.alpha === 0) this.offset = rm ? this.target : this.target - 50;
   }
 
   hide(rm: boolean) {
+    clearTimeout(this.snapT);
     this.alphaTo = 0;
     this.lastDetent = 0;
     if (!rm) this.target -= 30;
@@ -194,26 +209,43 @@ class Ring {
     return this.alphaTo > 0;
   }
 
+  get canScroll() {
+    return !!this.P || this.maxOffset > this.minOffset + 0.01;
+  }
+
+  private detent() {
+    if (this.step <= 0) return 0;
+    const base = this.P ? 0 : this.minOffset;
+    return Math.round((this.target - base) / this.step);
+  }
+
   checkDetent() {
-    if (!this.P || this.step <= 0) return;
-    const d = Math.round(this.target / this.step);
+    if (!this.canScroll || this.step <= 0) return;
+    const d = this.detent();
     if (d !== this.lastDetent) {
       this.lastDetent = d;
       playFx('ring-tick', { jitter: 0.018, gain: 0.52 });
     }
   }
 
-  nudge(d: number) {
-    if (this.P) {
-      this.target += d;
-      this.checkDetent();
-    } else this.target = clamp(this.target + d, -20, 20);
+  nudge(d: number, onSnap?: () => void) {
+    if (!this.canScroll) return;
+    if (this.P) this.target += d;
+    else this.target = clamp(this.target + d, this.minOffset, this.maxOffset);
+    this.checkDetent();
     clearTimeout(this.snapT);
-    this.snapT = window.setTimeout(() => this.snap(), 160);
+    this.snapT = window.setTimeout(() => {
+      this.snap();
+      onSnap?.();
+    }, 160);
   }
 
   snap() {
-    this.target = this.P ? Math.round(this.target / this.step) * this.step : 0;
+    if (this.P) this.target = Math.round(this.target / this.step) * this.step;
+    else if (this.canScroll && this.step > 0) {
+      const snapped = this.minOffset + Math.round((this.target - this.minOffset) / this.step) * this.step;
+      this.target = clamp(snapped, this.minOffset, this.maxOffset);
+    } else this.target = this.minOffset;
   }
 }
 
@@ -372,11 +404,17 @@ export function initToolstar() {
       return el;
     };
     add({ class: 'ts-trk is-dash', cx: C.x, cy: C.y, r: 30 });
-    for (const ring of Object.values(rings)) {
-      if (!ring.visible) continue;
+    for (const { ring, rIn, rOut } of ringBands()) {
       add({ class: 'ts-trk', cx: C.x, cy: C.y, r: ring.R });
-      const band = add({ class: 'ts-band', cx: C.x, cy: C.y, r: ring.R, 'data-nofx': '' });
-      bindTurn(band as unknown as HTMLElement, ring);
+      const band = add({
+        class: ring.canScroll ? 'ts-band' : 'ts-band is-static',
+        cx: C.x,
+        cy: C.y,
+        r: ((rIn + rOut) / 2).toFixed(1),
+        'data-nofx': '',
+      });
+      band.style.strokeWidth = `${Math.max(0, rOut - rIn).toFixed(1)}px`;
+      if (ring.canScroll) bindDrag(band, ring);
     }
     const sr = discR();
     orbit.style.setProperty('--ts-sr', `${sr.toFixed(1)}px`);
@@ -394,29 +432,73 @@ export function initToolstar() {
     return outer ? outer + 24 : rings.tools.R + 34;
   }
 
+  /** 计算当前可见圆环各自的径向有效区间 [rIn, rOut]，覆盖整片圆环且彼此无缝衔接 */
+  function ringBands() {
+    const list = Object.values(rings)
+      .filter((r) => r.visible)
+      .sort((a, b) => a.R - b.R);
+    const sr = discR();
+    const inEdge = (r: Ring) => (r === rings.tools ? r.R - 20 : r.R);
+    const outEdge = (r: Ring) => r.R + r.extent;
+    return list.map((ring, i) => {
+      const prev = list[i - 1];
+      const next = list[i + 1];
+      const rIn = prev ? (outEdge(prev) + inEdge(ring)) / 2 : 30;
+      const rOut = next
+        ? (outEdge(ring) + inEdge(next)) / 2
+        : tool === 'sound' && ring === rings.tools && vols.length
+          ? (outEdge(ring) + vols[0].R) / 2
+          : sr;
+      return { ring, rIn, rOut };
+    });
+  }
+
+  function volBands() {
+    const sr = discR();
+    return vols.map((v, i) => {
+      const prev = vols[i - 1];
+      const next = vols[i + 1];
+      const rIn = prev ? (prev.R + v.R) / 2 : (rings.tools.R + rings.tools.extent + v.R) / 2;
+      const rOut = next ? (v.R + next.R) / 2 : sr;
+      return { v, rIn, rOut };
+    });
+  }
+
   /* ── 转圈：指针绕星心转过的角度直接加到 offset 上；动了就不算点击 ── */
   let drag: { ring: Ring; a: number; x: number; y: number; moved: boolean; el: Element } | null = null;
   const ptrAngle = (e: PointerEvent) => Math.atan2(C.y - e.clientY, e.clientX - C.x) / DEG;
   const swallow = new WeakSet<Element>();
-  function bindTurn(el: Element, ring: Ring) {
+  function bindDrag(el: Element, ring: Ring) {
     el.addEventListener('pointerdown', (e) => {
       const pe = e as PointerEvent;
-      if (pe.button !== 0) return;
+      if (pe.button !== 0 || !ring.canScroll) return;
       drag = { ring, a: ptrAngle(pe), x: pe.clientX, y: pe.clientY, moved: false, el };
     });
-    el.addEventListener(
-      'wheel',
-      (e) => {
-        e.preventDefault();
-        ring.nudge(-(e as WheelEvent).deltaY * 0.06);
-        kick();
-      },
-      { passive: false },
-    );
   }
+  addEventListener(
+    'wheel',
+    (e) => {
+      if (!open) return;
+      if ((e.target as Element | null)?.closest?.('.ts-sheet')) return;
+      const d = Math.hypot(e.clientX - C.x, e.clientY - C.y);
+      if (d > discR()) return;
+      e.preventDefault();
+      if (tool === 'sound') {
+        const hit = volBands().find((b) => d >= b.rIn && d <= b.rOut);
+        if (hit) nudgeVol(hit.v.ch, clamp(getLevel(hit.v.ch) - e.deltaY * 0.0006, 0, 1));
+        return;
+      }
+      const hit = ringBands().find((b) => d >= b.rIn && d <= b.rOut);
+      if (hit?.ring.canScroll) {
+        hit.ring.nudge(-e.deltaY * 0.06, kick);
+        kick();
+      }
+    },
+    { passive: false },
+  );
   for (const ring of Object.values(rings)) {
     if (ring === rings.tools) continue;
-    for (const it of ring.items) bindTurn(it.el, ring);
+    for (const it of ring.items) bindDrag(it.el, ring);
     ring.el.addEventListener(
       'click',
       (e) => {
@@ -443,7 +525,11 @@ export function initToolstar() {
       drag.ring.target += d;
       drag.ring.offset += d;
       drag.ring.checkDetent();
-    } else drag.ring.target = clamp(drag.ring.target + d, -20, 20);
+    } else if (drag.ring.canScroll) {
+      drag.ring.target = clamp(drag.ring.target + d, drag.ring.minOffset, drag.ring.maxOffset);
+      drag.ring.offset = drag.ring.target;
+      drag.ring.checkDetent();
+    }
     kick();
   });
   addEventListener('pointerup', () => {
@@ -555,14 +641,6 @@ export function initToolstar() {
     };
     v.g.addEventListener('pointerup', end);
     v.g.addEventListener('pointercancel', end);
-    v.g.addEventListener(
-      'wheel',
-      (e) => {
-        e.preventDefault();
-        nudgeVol(v.ch, clamp(getLevel(v.ch) - e.deltaY * 0.0006, 0, 1));
-      },
-      { passive: false },
-    );
     v.g.addEventListener('keydown', (e) => {
       const x = getLevel(v.ch);
       const to: Record<string, number> = {
@@ -821,7 +899,7 @@ export function initToolstar() {
       layoutVols();
       for (const r of Object.values(rings)) {
         r.layout();
-        for (const it of r.items) if (it.src && r !== rings.tools) bindTurn(it.el, r);
+        for (const it of r.items) if (it.src && r !== rings.tools) bindDrag(it.el, r);
       }
       sync();
     }, 120);
