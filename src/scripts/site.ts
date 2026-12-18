@@ -28,7 +28,7 @@ import { mountArticles } from './list-articles';
 import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
 import { createHomeTitle } from './title-home';
-import { LANG_KEY, currentLang, stripLang, swapLang, type Lang } from '../lib/i18n';
+import { LANG_KEY, currentLang, stripLang, swapLang, withLang, type Lang } from '../lib/i18n';
 
 type Sec = 'articles' | 'moments' | 'projects';
 type Place = 'home' | 'list' | 'read' | 'lost' | 'find' | 'tag' | 'gate';
@@ -574,7 +574,8 @@ function warmSectionsAndFonts() {
   if (warmScheduled || isSaveData()) return;
   warmScheduled = true;
   setTimeout(() => {
-    for (const sec of ORDER) prefetchPath(`/${sec}/`);
+    const lang = currentLang();
+    for (const sec of ORDER) prefetchPath(withLang(`/${sec}/`, lang));
   }, 180);
 
   const warmFonts = async () => {

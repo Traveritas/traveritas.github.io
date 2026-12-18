@@ -13,17 +13,27 @@ const ui = uiOf(lang);
     <p class="lost-line">{ui.lostLine}</p>
     <a class="lost-back" href={withLang('/', lang)}>{ui.lostBack}</a>
   </section>
-  {/* GitHub Pages 访问缺失的 /en/... 时也会回落到根 /404.html，这里按路径切到英文提示 */}
-  <script is:inline>
-    if (location.pathname === '/en' || location.pathname.startsWith('/en/')) {
-      var box = document.querySelector('.lost');
-      var line = document.querySelector('.lost-line');
-      var back = document.querySelector('.lost-back');
-      if (box && line && box.dataset.enLine) line.textContent = box.dataset.enLine;
-      if (box && back && box.dataset.enBack) {
-        back.textContent = box.dataset.enBack;
-        back.setAttribute('href', '/en/');
-      }
-    }
-  </script>
+  {/* GitHub Pages 访问缺失的 /en/... 或本地语言偏好为 en 时都会回落到根 /404.html，这里切到英文提示 */}
+  {
+    lang === 'zh' && (
+      <script is:inline>
+        (function () {
+          var p = location.pathname;
+          var saved = null;
+          try { saved = localStorage.getItem('xm-lang'); } catch (e) {}
+          if (p === '/en' || p.startsWith('/en/') || saved === 'en') {
+            var box = document.querySelector('.lost');
+            var line = document.querySelector('.lost-line');
+            var back = document.querySelector('.lost-back');
+            if (box && line && box.dataset.enLine) line.textContent = box.dataset.enLine;
+            if (box && back && box.dataset.enBack) {
+              back.textContent = box.dataset.enBack;
+              back.setAttribute('href', '/en/');
+              back.setAttribute('data-astro-reload', '');
+            }
+          }
+        })();
+      </script>
+    )
+  }
 </Base>

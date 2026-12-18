@@ -135,8 +135,8 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
         #ts { display: none !important; }
       </style>
     </noscript>
-    {/* 先定面与加载态，免得首帧闪出昼夜错色或未加载完的 DOM（无 JS 时不打 booting，正文仍完整可读） */}
-    <script is:inline>
+    {/* 先定面、语言偏好与加载态，免得首帧闪出昼夜错色、语言错跳或未加载完的 DOM（无 JS 时不打 booting，正文仍完整可读） */}
+    <script is:inline define:vars={{ pageLang: lang, isLost }}>
       (function () {
         var q = new URLSearchParams(location.search).get('face');
         var day = null;
@@ -145,6 +145,33 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
         var h = document.documentElement;
         h.dataset.face = night ? 'dream' : 'wake';
         if (!h.classList.contains('booted')) h.classList.add('booting');
+        // 语言偏好：中文页下若已设为 en，或首次来访且浏览器首选语言非中文，自动落到对应的 /en/...；
+        // 显式访问 /en/... 始终按 URL 展示英文，且不覆盖用户的中文偏好。
+        if (pageLang === 'zh' && !isLost) {
+          var p = location.pathname;
+          if (!/^\/(?:en|lab|legacy|nexus)(?:\/|$)/.test(p)) {
+            var saved = null, canStore = false;
+            try {
+              saved = localStorage.getItem('xm-lang');
+              canStore = true;
+            } catch (e) {}
+            var toEn = saved === 'en';
+            if (!toEn && saved !== 'zh' && canStore && !navigator.webdriver) {
+              var ua = navigator.userAgent || '';
+              var bot = /bot|crawl|spider|slurp|mediapartners|lighthouse|headless|preview|facebookexternalhit|whatsapp|telegram|discord|applebot|yandex|baiduspider|sogou|bytespider|petalbot/i.test(ua);
+              var pref = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+              if (!bot && pref && !/^zh(?:[-_]|$)/i.test(pref)) {
+                toEn = true;
+                try { localStorage.setItem('xm-lang', 'en'); } catch (e) { toEn = false; }
+              }
+            }
+            if (toEn) {
+              var target = p === '/' ? '/en/' : '/en' + (p.charAt(0) === '/' ? p : '/' + p);
+              location.replace(target + location.search + location.hash);
+              return;
+            }
+          }
+        }
         // 阅读设置（工具栏「本页」里调）
         try {
           var s = localStorage.getItem('xm-read-size'), l = localStorage.getItem('xm-read-lead');

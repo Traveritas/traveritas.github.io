@@ -27,7 +27,7 @@ export function stripLang(pathname: string): string {
 
 export function withLang(path: string, lang: Lang): string {
   if (lang === 'zh') return path;
-  if (/^https?:\/\//.test(path) || path.startsWith('/legacy/') || path.startsWith('/nexus/')) return path;
+  if (/^https?:\/\//.test(path) || /^\/(?:lab|legacy|nexus)(?:\/|$)/.test(path)) return path;
   if (path === '/') return '/en/';
   if (path === '/en' || path.startsWith('/en/')) return path;
   return `/en${path.startsWith('/') ? path : `/${path}`}`;
