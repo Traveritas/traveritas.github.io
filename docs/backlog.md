@@ -10,8 +10,9 @@
 
 1. **收星听声的小装置**（2026-12-25）：想做一个可以纳入不同星星、把它们里面的声音提取出来的小装置。
    换音乐的入口就等它，所以「声音」和「设置」里都先不放换曲子的按钮。
-   已经备好的：曲目清单 `src/data/tracks.ts`（现有「柔软钢琴」与最初那首，每首带自己的调）、`sound.ts` 的 `setTrack(id)`
+   已经备好的：曲目清单 `src/data/tracks.ts`（现有「未晞」与「忘言」，每首带自己的调）、`sound.ts` 的 `setTrack(id)`
    （淡出后从新曲子的开场重来，音效一起换调，选择会记住）。加曲子的要求见 `docs/design/bgm.md` 开头。
+   原型：`design/mocks/star-listen/`（index.html：八面 / 薄片 / 弦；deck.html：从「声音」点开的样子，八面 / 磁带机，作者否了这版磁带机；style.html：三种风格，作者选了像素；bench.html：收音机似的方盒 + 七处可换构件；flow.html：整条路（圆盘边上的小机器 → 原地展开 → 工作台），构件全开放、一首曲子对应一颗星；已接进站里（`src/scripts/deck.ts`），作者定为只用八面、打开「声音」就展开；收音机与工作台整套收在 `machine-in-site/`，以后可能用；先 `node build.mjs`）。
 2. **闪念里多张图片的排布**（2026-12-25）：作者不太喜欢现在名录入口处多张图的排法，以后重想。
    现状在 `src/pages/moments/index.astro`、`src/scripts/list-moments.ts` 与 `src/styles/lists.css` 的 `[data-list='moments']`。
    旧站那个「多图 · 网格 / 并排 / 轮播」的设置在新站没有接上，已经去掉，不必沿用。

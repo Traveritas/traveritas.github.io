@@ -156,6 +156,11 @@ export const UI = {
       page: { wake: '本页', sub: 'PAGE', aria: '本页' },
       set: { wake: '设置', sub: 'PREFS', aria: '设置' },
     },
+    deck: {
+      play: '放',
+      stop: '停',
+      by: '编曲',
+    },
     vols: {
       bgm: { main: '环境声', sub: 'BGM' },
       voice: { main: 'Ave', sub: 'VOICE' },
@@ -260,6 +265,11 @@ export const UI = {
       find: { wake: 'Find', sub: '寻找', aria: 'Find' },
       page: { wake: 'Page', sub: '本页', aria: 'Page' },
       set: { wake: 'Prefs', sub: '设置', aria: 'Preferences' },
+    },
+    deck: {
+      play: 'Play',
+      stop: 'Stop',
+      by: 'Arr.',
     },
     vols: {
       bgm: { main: 'BGM', sub: '环境声' },

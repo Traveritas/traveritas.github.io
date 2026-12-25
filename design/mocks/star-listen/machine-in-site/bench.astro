@@ -1,0 +1,43 @@
+---
+/* 工作台：把听歌的小装置放大，换样子、换构件、换曲子（scripts/deck.ts）。
+   装置与星是跨页常驻的那一只，这里只留位置：[data-deck] 放装置，[data-deck-star] 放备着的星。
+   机器的拼法写在地址的 # 后面（七位号），把链接给别人，打开就是同一台。 */
+import Base from '../../layouts/Base.astro';
+import { DEFAULT_PICK, KINDS, PARTS } from '../../data/deck';
+import { TRACKS } from '../../data/tracks';
+import { langOf, uiOf } from '../../lib/i18n';
+const lang = langOf(Astro.url);
+const ui = uiOf(lang).deck;
+---
+
+<Base title={ui.bench} description={ui.benchDesc} place="bench">
+  <section class="bench">
+    <div class="bn-stars" aria-hidden="true">{Object.keys(TRACKS).map((id) => <i data-deck-star={id} />)}</div>
+    <div class="bn-stage"><i data-deck></i></div>
+    <div class="bn-panel">
+      <h1>{ui.bench}</h1>
+      <div class="bn-row">
+        <button class="opt" type="button" data-dk-play>{ui.play}</button>
+        <button class="opt" type="button" data-dk-dice data-dk-parts hidden>{ui.dice}</button>
+      </div>
+      <div class="bn-row" role="group" aria-label={ui.kind}>
+        <b>{ui.kind}</b>
+        {KINDS.map((k) => <button class="opt" type="button" data-dk-kind={k.id} aria-pressed={k.id === 'octa' ? 'true' : 'false'}>{k.name[lang]}</button>)}
+      </div>
+      <div class="bn-parts" data-dk-parts hidden>
+        {
+          PARTS.map((p, i) => (
+            <div class="bn-row" role="group" aria-label={p.name[lang]}>
+              <b>{p.name[lang]}</b>
+              {p.opts.map((o, k) => (
+                <button class="opt" type="button" data-dk-part={i} data-dk-opt={k} aria-pressed={DEFAULT_PICK[i] === String(k) ? 'true' : 'false'}>
+                  {o[lang]}
+                </button>
+              ))}
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+</Base>

@@ -1,0 +1,46 @@
+---
+/* 听歌的小装置（左下「声音」旁边那一只；逻辑在 scripts/deck.ts）。放在 #ts 里：点它不算点到工具栏外面。
+   位置都由 deck.ts 逐帧写；八面与星画在整站的画布里，.dk-over 是抄上来的那一层。 */
+import { TRACKS } from '../../data/tracks';
+import { uiOf, withLang, type Lang } from '../../lib/i18n';
+const { lang = 'zh' } = Astro.props as { lang?: Lang };
+const ui = uiOf(lang).deck;
+const songs = Object.entries(TRACKS);
+---
+
+<div class="dk" id="deck" data-at="off" data-kind="octa" data-nofx style="visibility:hidden">
+  <svg class="dk-ring" aria-hidden="true"><circle></circle></svg>
+  <button class="dk-dev" type="button" tabindex="-1" aria-label={ui.open}><canvas class="dk-m" width="1" height="1"></canvas></button>
+  <canvas class="dk-over" width="1" height="1" aria-hidden="true"></canvas>
+  {songs.map(([id, t]) => <button class="dk-star" type="button" data-star={id} tabindex="-1" aria-pressed="false" aria-label={`${t.star[lang]}, ${ui.by} ${t.star.by}`} />)}
+  {songs.map(([id, t]) => <span class="dk-name" data-star-name={id} aria-hidden="true">{t.star[lang]}<small>{ui.by} {t.star.by}</small></span>)}
+  <div class="dk-ctl">
+    <a class="opt" href={withLang('/bench/', lang)}>{ui.toBench}</a>
+  </div>
+</div>
+
+<style is:global>
+  .dk { position: fixed; inset: 0; z-index: 60; pointer-events: none; color: var(--ink); font-family: var(--serif); font-weight: 500; }
+  .dk > * { position: absolute; left: 0; top: 0; }
+  .dk-ring { width: 100%; height: 100%; overflow: visible; }
+  .dk-ring circle { fill: none; stroke: var(--fg); stroke-opacity: 0.14; stroke-width: 1; }
+  .dk-over { pointer-events: none; }
+  .dk-dev { pointer-events: auto; touch-action: pan-y; }
+  .dk[data-at='off'] .dk-dev { pointer-events: none; }
+  .dk-m { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .dk[data-kind='octa'] .dk-m { visibility: hidden; }
+  /* 八面只占中间一块：点得到的范围收到它的轮廓附近 */
+  .dk[data-kind='octa'] .dk-dev { clip-path: circle(34%); }
+  .dk-star { width: 64px; height: 64px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab; }
+  .dk-star:active { cursor: grabbing; }
+  .dk-name { white-space: nowrap; font-size: 15px; line-height: 1.2; letter-spacing: 0.08em; color: var(--ink-2); opacity: 0; }
+  /* 编曲署名 */
+  .dk-name small { display: block; margin-top: 6px; font-size: 11.5px; letter-spacing: 0.04em; color: var(--ink-3); }
+  .dk[data-at='bench'] .dk-name, .dk-name.is-under { text-align: center; }
+  .dk-star[aria-pressed='true'] { cursor: pointer; }
+  .dk-ctl { display: flex; align-items: center; gap: 6px; opacity: 0; visibility: hidden; transition: opacity 0.35s, visibility 0.35s; }
+  .dk[data-at='mini'] .dk-ctl { opacity: 1; visibility: visible; pointer-events: auto; }
+  /* 展开时页面退下去；字在，只是很淡，点它等于点空白 */
+  #crumb { transition: opacity 0.3s; }
+  html.deck-on :is(#view, #crumb, #nav) { opacity: 0.1; pointer-events: none; }
+</style>

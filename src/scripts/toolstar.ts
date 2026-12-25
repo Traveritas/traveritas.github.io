@@ -14,6 +14,7 @@
 
 import { navigate } from 'astro:transitions/client';
 import { clamp, motionReduce, reducedMotion } from './lib';
+import { deckTool } from './deck';
 import { createToolStar } from './tool-star';
 import { flipFrom, onMixChange, onRealityChange, wakeMix, type Reality } from './reality';
 import { getLevel, isLive, isSounding, onLevels, playFx, rememberLevel, setLevel, toggleLevel, type Channel } from './sound';
@@ -700,6 +701,7 @@ export function initToolstar() {
     showSheet(findSheet, open && tool === 'find', discR() + 46);
     if (pageSheet) showSheet(pageSheet, dockPageOpen || (open && tool === 'page'), rings.tools.R + 34 + 46);
     drawTracks();
+    deckTool(open && tool === 'sound', C, discR());
     kick();
   }
   function showSheet(el: HTMLElement, on: boolean, above: number) {

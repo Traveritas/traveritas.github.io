@@ -1041,6 +1041,7 @@ function turnOff() {
 /** 换一首曲子：淡出、换素材、从新曲子的开场重来；音效的调一起换。没在放就只记下 */
 export function setTrack(id: TrackId): void {
   if (id === track) return;
+  const t0 = now();
   try {
     localStorage.setItem(TRACK_KEY, id);
   } catch {
@@ -1052,8 +1053,20 @@ export function setTrack(id: TrackId): void {
   peaks.clear();
   storedDurs = {};
   stopPoll();
-  stopOpen(0.4);
   bedAtCtx = null;
+  if (levels.fx > 0) warmFx();
+  if (!on) {
+    // 没在放（或刚关、旧曲子还在淡出）：立刻收干净，下次打开就是新曲子的开场
+    stopOpen(0.05);
+    master?.gain.cancelScheduledValues(t0);
+    master?.gain.setTargetAtTime(0, t0, 0.03);
+    FORMS.forEach((f) => stopLoop(f));
+    epoch = null;
+    offAt = null;
+    paint();
+    return;
+  }
+  stopOpen(0.4);
   const old = FORMS.map((f) => chain[f]?.src);
   const t = now();
   if (on) master?.gain.setTargetAtTime(0, t, FADE_OUT / 3);
@@ -1065,7 +1078,25 @@ export function setTrack(id: TrackId): void {
     persist();
     if (on) void startPlayback();
   }, FADE_OUT * 1000);
-  if (levels.fx > 0) warmFx();
+  paint();
+}
+export function getTrack(): TrackId {
+  return track;
+}
+/** 放这一首：没开声就一起打开 */
+export function playTrack(id: TrackId): void {
+  setTrack(id);
+  if (levels.bgm === 0) toggleLevel('bgm');
+}
+/** 曲子的频谱（在音量与进出场之前取，形状不随音量变）。声音图还没建就是 null */
+let bgmAn: AnalyserNode | null = null;
+export function bgmAnalyser(): AnalyserNode | null {
+  if (!ctx || !headroom) return null;
+  if (!bgmAn) {
+    bgmAn = new AnalyserNode(ctx, { fftSize: 4096, smoothingTimeConstant: 0.55 });
+    headroom.connect(bgmAn);
+  }
+  return bgmAn;
 }
 
 /* ── 三路音量 ─────────────────────────────────────── */

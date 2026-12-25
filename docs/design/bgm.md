@@ -7,15 +7,15 @@
 
 ---
 
-> **2026-12-25 起**：站上默认放的是「柔软钢琴」（`public/audio/piano/`，开场 26.667s + 循环 53.333s，两面同长），
-> 下面 §1–§2 写的是最初那首（现在叫 `first`，成片原样留在 `public/audio/`）。两首都登记在 `src/data/tracks.ts`：
+> **2026-12-25 起**：站上默认放的是「未晞」（钢琴，编曲 Opus 5.6；内部叫 `piano`）（`public/audio/piano/`，开场 26.667s + 循环 53.333s，两面同长），
+> 下面 §1–§2 写的是最初那首「忘言」（编曲 Opus 5.5 与 Traveritas；内部叫 `first`，成片原样留在 `public/audio/`）。两首都登记在 `src/data/tracks.ts`：
 > 每首带自己的目录、版本号、开场与循环的边界、以及**音效用哪个调**。运行时（§3）对哪首都一样。
 > - 钢琴的源 wav 在 `design/mocks/bgm-piano/`（不进仓库），成片是 `libmp3lame -q:a 8`，两面响度差 ≤0.1 dB，解码样点数与源逐一相等。
 >   换稿后改 `tracks.ts` 里的 `version`。
 > - 加一首：两面各一条 open / loop（同长、同相位、接缝干净），在 `tracks.ts` 添一行；调不在现有两种里的话，
 >   给 `synth.py` 加一张挪音表，再在 `export-fx.py` 的 `KEYS` 里登记。
-> - 切换：`sound.ts` 的 `setTrack(id)` 已经备好（淡出 → 从新曲子的开场重来，音效一起换调，选择记在 `localStorage['xm-track']`），
->   **界面上还没有入口**。
+> - 切换的入口是打开「声音」时展开的八面（`src/scripts/deck.ts`）：一首曲子对应一颗星，星的名字、形与颜色写在 `tracks.ts` 的 `star` 里，加了曲子就自动多一颗。
+> - 切换：`sound.ts` 的 `setTrack(id)` 负责换曲（淡出 → 从新曲子的开场重来，音效一起换调，选择记在 `localStorage['xm-track']`）。
 
 ## 1. 资产
 

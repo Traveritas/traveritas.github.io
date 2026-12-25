@@ -29,6 +29,7 @@ import { mountArticles } from './list-articles';
 import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
 import { createHomeTitle } from './title-home';
+import { copyDeck, initDeck, stepDeck } from './deck';
 import { attachExit, drawExit, initExit, stepExit, warmExit } from './exit';
 import { LANG_KEY, currentLang, stripLang, swapLang, withLang, type Lang } from '../lib/i18n';
 
@@ -1075,6 +1076,12 @@ function frame(now: number) {
   html.classList.toggle('read-on', route.place === 'read' && scrollY > 40); // 窄屏：读开以后左上角的字让位（底栏里有返回）
   for (let i = 0; i < 3; i++) st.hot[i] += (hotT[i] - st.hot[i]) * k(i === 2 ? 5 : 12);
 
+  const dk = stepDeck(dt, st.day, ground);
+  if (dk) {
+    for (const g of glass) g.a *= dk.page;
+    for (const c of crystals) c.a *= dk.page;
+    crystals.push(...dk.crystals);
+  }
   if (ground) {
     let under: HTMLCanvasElement | null = null;
     if (halos.length) {
@@ -1087,14 +1094,27 @@ function frame(now: number) {
       paintHalos(haloCtx, halos, tq, st.day, innerWidth, innerHeight);
       under = haloCv;
     }
+    // 装置展开时，页面自己的柔光跟着页面淡下去；装置的光叠在上面，不把它整个换掉
+    if (dk && under && dk.page < 1) {
+      haloCtx.save();
+      haloCtx.globalCompositeOperation = 'destination-in';
+      haloCtx.globalAlpha = dk.page;
+      haloCtx.fillRect(0, 0, innerWidth, innerHeight);
+      haloCtx.restore();
+    }
+    if (dk?.under) {
+      if (under) haloCtx.drawImage(dk.under, 0, 0, innerWidth, innerHeight);
+      else under = dk.under;
+    }
     const doorTint = hoverDoor ? (SECS[hoverDoor as Sec]?.tint ?? null) : null;
-    const title = homeTitle?.step(now, dt, T, mouse, st.viewA * (ex?.page ?? 1), reduced, doorTint) ?? null;
+    const title = homeTitle?.step(now, dt, T, mouse, st.viewA * (ex?.page ?? 1) * (dk?.page ?? 1), reduced, doorTint) ?? null;
     if (ex) {
       for (const g of glass) g.a *= ex.page;
       for (const c of crystals) c.a *= ex.page;
     }
-    const paint = () => ground!.draw({ q: ex?.q ?? 1, time: tq, night: st.tone, quiet: st.tone.slice(12), pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under: ex && ex.page < 0.5 ? null : under, title });
+    const paint = () => ground!.draw({ q: ex?.q ?? 1, time: tq, night: st.tone, quiet: st.tone.slice(12), pan: st.pan, hot: dk?.hot ?? st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under: ex && ex.page < 0.5 ? null : under, title });
     paint();
+    if (dk) copyDeck(document.getElementById('g') as HTMLCanvasElement);
     if (ex) drawExit(ground.state.dpr, st.day);
     else if (st.boot < 0 && now - bootDoneAt > 1500 && warmExit(ground.state.dpr, st.day)) paint();
     if (!glDrawn) {
@@ -1110,6 +1130,7 @@ if (route.place === 'read') document.getElementById('ave')!.dataset.entry = '';
 setFace(night ? 'dream' : 'wake');
 setMix(night ? 0 : 1);
 initSound();
+initDeck();
 initToolstar();
 initAve();
 initCursor();

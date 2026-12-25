@@ -12,6 +12,7 @@ npm run dev     # 本地开发（http://127.0.0.1:4321）
 npm run build   # 构建到 dist/
 npm run check   # 类型检查（astro check）
 npm run preview # 预览构建产物
+node scripts/deck-shots.cjs <d|m>   # 听歌的小装置：走一遍、核对并截图
 node scripts/shots.cjs [名字片段]   # 截一组画面到 .shots/（先 npm run dev；BASE=http://127.0.0.1:<端口> 换地址）
 ```
 
@@ -29,6 +30,7 @@ src/
   scripts/
     ground.js         #   地面 / 玻璃 / 晶体（WebGL2）
     site.ts           #   路由、换页、开屏、逐帧、NEXUS 的门
+    deck.ts             # 听歌的小装置：打开「声音」就展开的八面，一首曲子一颗星
     toolstar.ts ave*.ts sound.ts reality.ts lib.ts  # 左下的星、Ave、声音、昼夜
   data/               # Ave 台词表与人声清单、BGM 清单
   markdown/           # 构建期 markdown 插件（两态语法 twilight / 小节序号 ordinal / 代码配色）
