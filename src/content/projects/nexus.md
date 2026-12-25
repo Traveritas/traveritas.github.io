@@ -8,7 +8,7 @@ links:
   - label: GitHub 仓库
     href: https://github.com/Traveritas/nexus
   - label: NEXUS
-    href: https://traveritas.is-a.dev/nexus
+    href: /gate/
 draft: false
 ave: 别走丢了哦。
 ---

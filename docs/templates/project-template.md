@@ -16,7 +16,7 @@ pace: slow # 选填。名录里这一行的轻重：active / slow / paused / arc
 draft: true # 写完改 false。draft 不进构建、不进列表页
 
 # links:                               # 选填。页尾「相关链接」，没有就整块不出
-#   - label: GitHub 仓库               #   href 必须是完整 https:// 地址（schema 校验 url）
+#   - label: GitHub 仓库               #   href 写完整 https:// 地址，或以 / 开头的站内路径
 #     href: https://github.com/Traveritas/traveritas.github.io
 
 # related:                             # 选填。页尾「关联记述」互链，href 写站内路径（不做 url 校验）

@@ -6,7 +6,6 @@ import { aveField } from './lib/ave-page';
 const tag = z.string().regex(/^[^/\s]+$/, '标签里不能有斜杠或空白');
 /* 链接只认 http(s) 与站内绝对路径：zod 的 .url() 会放行 javascript: */
 const href = z.string().regex(/^(https?:\/\/|\/(?!\/))/, '链接须以 http(s):// 或站内路径 / 开头');
-const webUrl = z.string().regex(/^https?:\/\/\S+$/, '链接须以 http(s):// 开头');
 
 const articles = defineCollection({
   loader: glob({ pattern: '**/[^_]*.{md,mdx}', base: './src/content/articles' }),
@@ -36,7 +35,7 @@ const projects = defineCollection({
     status: z.string().default('进行中'),
     // 近况，只管名录里这一行的轻重：active 在写 / slow 慢慢来 / paused 几乎停着 / archived 归档
     pace: z.enum(['active', 'slow', 'paused', 'archived']).default('slow'),
-    links: z.array(z.object({ label: z.string(), href: webUrl })).default([]),
+    links: z.array(z.object({ label: z.string(), href })).default([]),
     draft: z.boolean().default(false),
     related: z.array(z.object({ label: z.string(), href })).default([]),
     // 深眠注记（素夜：项目页尾的琥珀左边注，醒/梦双声轨）
