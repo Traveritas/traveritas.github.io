@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BGM 试听 · 柔软钢琴</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;background:#eef1f5;color:#39424e;font:15px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(600px,88vw)}h1{font-weight:400;font-size:22px;margin:0 0 4px}p{margin:0 0 26px;color:#5d6875}
+.r{display:grid;grid-template-columns:2em 1fr 2em;gap:14px;align-items:center;margin:18px 0}.r>:last-child{text-align:right}
+input{width:100%;accent-color:#6f8fae}button{font:inherit;padding:8px 16px;margin:0 6px 8px 0;border:1px solid #b9c4d0;border-radius:8px;background:#fff9;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#39424e;color:#fff}#t{display:block;font-variant-numeric:tabular-nums}</style>
+<main><h1>柔软钢琴</h1><p>从开场放到循环，两面同拍并行。拖动滑条，或用「换面」按站上的 2.2 秒过渡。</p>
+<div><button id="new" aria-pressed="true">新版</button><button id="old" aria-pressed="false">站上现有版</button></div>
+<div class="r"><span>醒</span><input id="mix" type="range" min="0" max="1" step=".001" value="0" aria-label="醒梦混合"><span>梦</span></div>
+<button id="play">播放</button><button id="flip">换面</button><button id="s1">听「开场→循环」接缝</button><button id="s2">听循环接缝</button><span id="t">未播放</span></main>
+<script src="data.js"></script><script>
+const $=i=>document.getElementById(i);let ctx,src=[],g=[],bufs={},set='new',t0=0,on=false,mix=0,anim;
+const dec=async s=>s&&ctx.decodeAudioData(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer);
+const gains=()=>g.forEach((n,i)=>n.gain.setTargetAtTime(i?Math.sin(mix*Math.PI/2):Math.cos(mix*Math.PI/2),ctx.currentTime,.05));
+const od=()=>bufs[set][0][0]?.duration||0,ld=()=>bufs[set][0][1].duration;
+function stop(){src.forEach(s=>s.stop());src=[];on=false;$('play').textContent='播放';$('t').textContent='未播放'}
+function start(at){stop();const now=ctx.currentTime+.05,v=set=='old'?.78:1;bufs[set].forEach(([o,l],i)=>{const go=(b,when,off,loop)=>{const s=ctx.createBufferSource(),k=ctx.createGain();k.gain.value=v;s.buffer=b;s.loop=loop;s.connect(k).connect(g[i]);s.start(when,off);src.push(s)};
+if(at<od()){go(o,now,at,false);go(l,now+od()-at,0,true)}else go(l,now,(at-od())%ld(),true)});t0=now-at;on=true;$('play').textContent='停止'}
+async function init(){if(ctx)return;ctx=new AudioContext();g=[0,1].map(()=>{const n=ctx.createGain();n.connect(ctx.destination);return n});for(const k in BGM)bufs[k]=await Promise.all(BGM[k].map(m=>Promise.all(m.map(dec))));gains()}
+$('play').onclick=async()=>{await init();on?stop():start(0)};
+for(const k of['new','old'])$(k).onclick=async()=>{await init();set=k;for(const j of['new','old'])$(j).setAttribute('aria-pressed',j==k);start(0)};
+$('mix').oninput=e=>{cancelAnimationFrame(anim);mix=+e.target.value;if(ctx)gains()};
+$('flip').onclick=()=>{cancelAnimationFrame(anim);const a=mix,b=mix<.5?1:0,s=performance.now();(function f(n){const p=Math.min(1,Math.max(0,(n-s)/2200));mix=a+(b-a)*p;$('mix').value=mix;if(ctx)gains();if(p<1)anim=requestAnimationFrame(f)})(s)};
+$('s1').onclick=async()=>{await init();start(Math.max(0,od()-5))};$('s2').onclick=async()=>{await init();start(od()+ld()-5)};
+setInterval(()=>{if(on){const p=Math.max(0,ctx.currentTime-t0),o=p<od();$('t').textContent=(o?'开场段 ':'循环 ')+(o?p:(p-od())%ld()).toFixed(1)+' / '+(o?od():ld()).toFixed(1)+' s'}},100);
+</script></html>
