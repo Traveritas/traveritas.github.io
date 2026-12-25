@@ -112,7 +112,9 @@ export function mountProjects(root: HTMLElement): () => void {
       const r = rest.querySelector('.dr-seat')!.getBoundingClientRect();
       tx = r.left + r.width / 2;
       ty = r.top + r.height / 2;
-      ts = narrow.matches ? 52 : 64;
+      // 停着的几行矮，立方体也跟着小一点
+      const small = rest.dataset.pace === 'paused' || rest.dataset.pace === 'archived';
+      ts = small ? 44 : narrow.matches ? 52 : 64;
     }
 
     const at = open ?? rest;

@@ -240,7 +240,11 @@ html.booted .wh[data-list='articles']:not(.on) .wh-it { opacity: 0; }
 [data-list='projects'] .dr-x { position: absolute; left: 0; top: 0; width: 64px; height: 64px; pointer-events: none; }
 [data-list='projects'] .dr-rows { position: relative; list-style: none; margin: 0 auto; padding: 0; max-width: 1180px; }
 [data-list='projects'] .dr-rows::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse 68% 72% at 50% 48%, color-mix(in srgb, var(--rm-bg) 44%, transparent) 0%, color-mix(in srgb, var(--rm-bg) 18%, transparent) 62%, transparent 100%); }
-[data-list='projects'] .dr-row { position: relative; perspective: 1400px; }
+/* 行的轻重跟着近况走：在写的最大，归档的最小最淡 */
+[data-list='projects'] .dr-row { --fs: clamp(28px, 3vw, 44px); --py: 28px; --tone: var(--ink); position: relative; perspective: 1400px; }
+[data-list='projects'] .dr-row[data-pace='active'] { --fs: clamp(34px, 4vw, 58px); --py: 44px; }
+[data-list='projects'] .dr-row[data-pace='paused'] { --fs: clamp(22px, 2.1vw, 30px); --py: 20px; --tone: color-mix(in srgb, var(--ink) 60%, var(--ink-2)); }
+[data-list='projects'] .dr-row[data-pace='archived'] { --fs: clamp(19px, 1.6vw, 23px); --py: 14px; --tone: var(--ink-2); }
 /* 压缩起跑延迟：保留发丝线先落、行从两侧滑入的韵律，但不再让前 350ms 整屏空荡 */
 [data-list='projects'] .dr-hair { position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--hair); transform-origin: calc(50% - var(--side) * 50%) 50%; animation: dr-hair 0.72s cubic-bezier(0.6, 0, 0.2, 1) calc(0.02s + var(--i) * 0.055s) both; }
 [data-list='projects'] .dr-row:last-child::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--hair); }
@@ -248,19 +252,21 @@ html.booted .wh[data-list='articles']:not(.on) .wh-it { opacity: 0; }
 [data-list='projects'] .dr-head,
 [data-list='projects'] .dr-drawer { animation: dr-slide 0.82s cubic-bezier(0.16, 1, 0.3, 1) calc(0.09s + var(--i) * 0.055s) both; }
 @keyframes dr-slide { from { opacity: 0; translate: calc(var(--side) * 72px) 0; filter: blur(4px); } }
-[data-list='projects'] .dr-head { display: grid; width: 100%; grid-template-columns: 112px 80px minmax(0, 1fr) minmax(0, 300px) 40px; column-gap: 20px; align-items: center; padding: 28px 0; text-align: left; transition: opacity 0.5s; }
+[data-list='projects'] .dr-head { display: grid; width: 100%; grid-template-columns: 136px 72px minmax(0, 1fr) minmax(0, 290px) 32px; column-gap: 18px; align-items: center; padding: var(--py) 0; text-align: left; transition: opacity 0.5s; }
 [data-list='projects'] .dr-lead { display: flex; flex-direction: column; gap: 6px; font-size: 10px; color: var(--ink-3); }
-[data-list='projects'] .dr-lead .st { color: var(--ink-2); }
+[data-list='projects'] .dr-lead .st { color: var(--ink-2); white-space: nowrap; }
 [data-list='projects'] .dr-lead .st::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 7px; transform: rotate(45deg) translateY(-1px); border: 1px solid currentColor; }
 [data-list='projects'] .dr-seat { justify-self: center; width: 6px; height: 6px; border: 1px solid var(--ink-faint); transform: rotate(45deg); transition: opacity 0.4s, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
 [data-list='projects'] .dr-row:hover .dr-seat { border-color: var(--ink-3); }
 [data-list='projects'] .dr-row.here .dr-seat { opacity: 0; transform: rotate(45deg) scale(2.4); }
-[data-list='projects'] .dr-t { display: grid; font-size: clamp(28px, 3vw, 44px); line-height: 1.25; letter-spacing: 0.03em; transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+[data-list='projects'] .dr-t { display: grid; align-items: center; font-size: var(--fs); line-height: 1.25; letter-spacing: 0.03em; color: var(--tone); transition: color 0.4s, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
 [data-list='projects'] .dr-flat,
 [data-list='projects'] .dr-own { grid-area: 1 / 1; transition: opacity 0.6s, filter 0.6s, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); }
-[data-list='projects'] .dr-own { opacity: 0; filter: blur(6px); transform: translateY(4px); }
-[data-list='projects'] .dr-row:is(:hover, .open) .dr-own { opacity: 1; filter: none; transform: none; }
-[data-list='projects'] .dr-row:is(:hover, .open) .dr-flat:has(+ .dr-own) { opacity: 0; filter: blur(6px); transform: translateY(-4px); }
+/* 平时是它自己的字形；悬停、聚焦或拉开时化成普通写法 */
+[data-list='projects'] .dr-flat:has(+ .dr-own) { opacity: 0; filter: blur(6px); transform: translateY(4px); }
+[data-list='projects'] .dr-row:is(:hover, .open, :has(.dr-head:focus-visible)) .dr-flat { opacity: 1; filter: none; transform: none; }
+[data-list='projects'] .dr-row:is(:hover, .open) .dr-t { color: var(--ink); }
+[data-list='projects'] .dr-row:is(:hover, .open, :has(.dr-head:focus-visible)) .dr-own { opacity: 0; filter: blur(6px); transform: translateY(-4px); }
 [data-list='projects'] .dr-d { font-size: 14px; line-height: 1.8; color: var(--ink-3); transition: color 0.4s, opacity 0.5s 0.15s, filter 0.5s 0.15s; }
 [data-list='projects'] .dr-row.open .dr-d { opacity: 0; filter: blur(6px); transition-duration: 0.4s, 0.3s, 0.3s; transition-delay: 0s; }
 [data-list='projects'] .dr-row:hover .dr-d { color: var(--ink-2); }
@@ -277,14 +283,14 @@ html.booted .wh[data-list='articles']:not(.on) .wh-it { opacity: 0; }
 [data-list='projects'] .dr-row.open .dr-drawer { grid-template-rows: 1fr; }
 [data-list='projects'] .dr-in { min-height: 0; overflow: hidden; perspective: 1200px; }
 [data-list='projects'] .dr-panel {
-  display: grid; grid-template-columns: 112px 80px minmax(0, 1fr) auto; column-gap: 20px; align-items: center;
+  display: grid; grid-template-columns: 136px 72px minmax(0, 1fr) auto; column-gap: 18px; align-items: center;
   margin: 0; padding: 0 0 34px;
   transform-origin: 50% 0; transform: rotateX(-88deg); opacity: 0;
   transition: transform 0.85s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s;
 }
 [data-list='projects'] .dr-row.open .dr-panel { transform: none; opacity: 1; transition-delay: 0.1s; }
 [data-list='projects'] .dr-slot { grid-column: 2; position: relative; display: grid; place-items: center; height: 124px; }
-[data-list='projects'] .dr-slot i { display: block; width: 94px; height: 94px; margin-right: 22px; }
+[data-list='projects'] .dr-slot i { display: block; width: 94px; height: 94px; margin-left: -14px; }
 [data-list='projects'] .dr-body { display: flex; flex-direction: column; gap: 22px; padding-left: 6px; }
 [data-list='projects'] .dr-say { margin: 0; max-width: 40em; text-wrap: balance; font-size: 17.5px; line-height: 1.8; color: var(--ink); opacity: 0; filter: blur(6px); transform: translateY(4px); transition: opacity 0.25s, filter 0.25s, transform 0.25s; }
 [data-list='projects'] .dr-row.open .dr-say { opacity: 1; filter: none; transform: none; transition: opacity 0.6s 0.18s, filter 0.6s 0.18s, transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.18s; }
@@ -303,7 +309,8 @@ html.booted .wh[data-list='articles']:not(.on) .wh-it { opacity: 0; }
 
 /* 手机横屏 / 小平板：版式照电脑端，收紧一点免得互相压住 */
 @media (min-width: 761px) and (max-width: 1000px) {
-  [data-list='projects'] .dr-head { grid-template-columns: 92px 64px minmax(0, 1fr) minmax(0, 28%) 24px; }
+  [data-list='projects'] .dr-row[data-pace='active'] { --fs: clamp(26px, 3.4vw, 34px); }
+  [data-list='projects'] .dr-head { grid-template-columns: 124px 52px minmax(0, 1fr) minmax(0, 26%) 20px; column-gap: 14px; }
 }
 @media (min-width: 761px) and (max-height: 500px) {
   [data-list='articles'] .wh-t { font-size: 32px; }
@@ -345,25 +352,29 @@ html.booted .wh[data-list='articles']:not(.on) .wh-it { opacity: 0; }
     grid-template-columns: minmax(0, 1fr) 64px;
     grid-template-areas: 'lead plus' 'title seat' 'desc seat';
     column-gap: 12px;
-    padding: 20px 0 24px;
+    padding: var(--py) 0 calc(var(--py) + 4px);
   }
   [data-list='projects'] .dr-lead { grid-area: lead; flex-direction: row; flex-wrap: wrap; gap: 2px 16px; }
   [data-list='projects'] .dr-plus { grid-area: plus; margin-right: 25px; }
   [data-list='projects'] .dr-seat { grid-area: seat; }
-  [data-list='projects'] .dr-t { grid-area: title; margin-top: 10px; font-size: clamp(24px, 7vw, 30px); line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; }
+  [data-list='projects'] .dr-t { grid-area: title; margin-top: 10px; line-height: 1.35; overflow-wrap: anywhere; text-wrap: balance; }
   [data-list='projects'] .dr-flat,
   [data-list='projects'] .dr-own { min-width: 0; }
   [data-list='projects'] .dr-d { grid-area: desc; margin-top: 6px; }
-  /* 没有悬停：立方体停在哪一行，哪一行就显出自己的字 */
-  [data-list='projects'] .dr-row.here .dr-own { opacity: 1; filter: none; transform: none; }
-  [data-list='projects'] .dr-row.here .dr-flat:has(+ .dr-own) { opacity: 0; filter: blur(6px); transform: translateY(-4px); }
+  [data-list='projects'] .dr-row { --fs: clamp(24px, 7vw, 30px); --py: 20px; }
+  [data-list='projects'] .dr-row[data-pace='active'] { --fs: clamp(28px, 8.4vw, 36px); --py: 30px; }
+  [data-list='projects'] .dr-row[data-pace='paused'] { --fs: clamp(20px, 5.8vw, 24px); --py: 16px; }
+  [data-list='projects'] .dr-row[data-pace='archived'] { --fs: clamp(18px, 4.8vw, 20px); --py: 12px; }
+  /* 没有悬停：立方体停在哪一行，哪一行就化成普通写法 */
+  [data-list='projects'] .dr-row.here .dr-flat { opacity: 1; filter: none; transform: none; }
+  [data-list='projects'] .dr-row.here .dr-own { opacity: 0; filter: blur(6px); transform: translateY(-4px); }
   [data-list='projects'] .dr-row.here .dr-d { color: var(--ink-2); }
-  [data-list='projects'] .dr-row:not(.here, .open):hover .dr-own { opacity: 0; }
-  [data-list='projects'] .dr-row:not(.here, .open):hover .dr-flat { opacity: 1; filter: none; transform: none; }
+  [data-list='projects'] .dr-row:not(.here, .open):hover .dr-flat:has(+ .dr-own) { opacity: 0; }
+  [data-list='projects'] .dr-row:not(.here, .open):hover .dr-own { opacity: 1; filter: none; transform: none; }
   [data-list='projects'] .dr-row:hover .dr-t { transform: none; }
   [data-list='projects'] .dr-panel { grid-template-columns: 104px minmax(0, 1fr); column-gap: 16px; row-gap: 4px; padding: 0 0 22px; }
   [data-list='projects'] .dr-slot { grid-area: 1 / 1 / span 2; height: 140px; }
-  [data-list='projects'] .dr-slot i { width: 88px; height: 88px; margin-right: 0; }
+  [data-list='projects'] .dr-slot i { width: 88px; height: 88px; margin-left: 0; }
   [data-list='projects'] .dr-body { grid-column: 2; min-width: 0; padding-left: 0; }
   /* 简介本来就在题目下面，不用换位置 */
   [data-list='projects'] .dr-row.open .dr-d { opacity: 1; filter: none; color: var(--ink); }

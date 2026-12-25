@@ -2,7 +2,8 @@
 title: 𝔸𝕧𝕖𝕣𝕚𝕥𝔸 的 DSH 插件集
 description: 给 DeepSeek Harness 做的几件小东西：主题、侧栏卡片与推理强度滑条。
 date: 2026-10-31
-status: INDEV
+status: IDLE
+pace: paused
 links:
   - label: GitHub 目录页
     href: https://github.com/Traveritas/averita-s-dsh-plugins

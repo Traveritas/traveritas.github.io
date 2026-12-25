@@ -34,6 +34,8 @@ const projects = defineCollection({
     description: z.string().optional(),
     date: z.coerce.date(),
     status: z.string().default('进行中'),
+    // 近况，只管名录里这一行的轻重：active 在写 / slow 慢慢来 / paused 几乎停着 / archived 归档
+    pace: z.enum(['active', 'slow', 'paused', 'archived']).default('slow'),
     links: z.array(z.object({ label: z.string(), href: webUrl })).default([]),
     draft: z.boolean().default(false),
     related: z.array(z.object({ label: z.string(), href })).default([]),

@@ -12,6 +12,7 @@ title: 项目名 # 必填。纯文本字段，不解析 markdown，也不支持 
 description: 一句话说清它是什么。 # 选填。列表页标题下的副标题
 date: 2026-09-24 # 必填。越早编号越小，同时决定列表页从新到旧的排序
 status: 进行中 # 自由文本，原样显示在标题下
+pace: slow # 选填。名录里这一行的轻重：active / slow / paused / archived，缺省 slow
 draft: true # 写完改 false。draft 不进构建、不进列表页
 
 # links:                               # 选填。页尾「相关链接」，没有就整块不出
