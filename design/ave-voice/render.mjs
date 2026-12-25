@@ -44,6 +44,10 @@ const TARGET_LUFS = -22;
     speed 1.8 与配方相同（引擎上限 2）；stretch 是元音长度（配方 1.45），收短一点让语速比配方快一截。
     2026-10-26 作者嫌 speed 2 / stretch 1.25 偏快，放慢到现在的值 */
 const SITE_OPTIONS = { speed: 1.8, expression: { stretch: 1.3 } };
+/** 英文台词单独一档：同一句的英文音节更多，用上面的值平均比中文长两成多，听着拖。
+    2026-12-25 作者要求统一加快；这组值让英文与对应的中文大致等长 */
+const SITE_OPTIONS_EN = { speed: 2, expression: { stretch: 1.15 } };
+const siteOf = (j) => (j?.key.endsWith('~en') ? SITE_OPTIONS_EN : SITE_OPTIONS);
 /** 去刺：3.2 kHz 以上的高架收 6 dB，再在 9 kHz 处缓缓收顶（引擎的元音共振峰与采样亮部集中在 2.5–6 kHz） */
 const TONE = 'highshelf=f=3200:g=-8:t=s:w=0.6,lowpass=f=9000:p=1';
 /** 编码：单声道人声，VBR 6 档 ≈ 100 kbps 以内，一句一两秒只有十几 KB */
@@ -74,7 +78,7 @@ for (const j of jobs) {
 }
 const fileOf = (j) =>
   createHash('sha1')
-    .update(JSON.stringify([ENGINE_VERSION, recipeHash, SITE_OPTIONS, TONE, TARGET_LUFS, LAME_Q, j.text, j.mood ?? null]))
+    .update(JSON.stringify([ENGINE_VERSION, recipeHash, siteOf(j), TONE, TARGET_LUFS, LAME_Q, j.text, j.mood ?? null]))
     .digest('hex')
     .slice(0, 12) + '.mp3';
 
@@ -189,12 +193,12 @@ function pageLines() {
   return out;
 }
 function render(j) {
-  return renderVoice(j.text, siteOptions(j.mood), resources);
+  return renderVoice(j.text, siteOptions(j.mood, siteOf(j)), resources);
 }
 
-function siteOptions(mood) {
+function siteOptions(mood, site = SITE_OPTIONS) {
   const o = recipe.options;
-  return { ...o, ...SITE_OPTIONS, expression: { ...o.expression, ...SITE_OPTIONS.expression }, ...(mood ? { mood } : {}) };
+  return { ...o, ...site, expression: { ...o.expression, ...site.expression }, ...(mood ? { mood } : {}) };
 }
 
 /** 字幕随音节揭开：[毫秒, 已露出的字数] 两两一组。
