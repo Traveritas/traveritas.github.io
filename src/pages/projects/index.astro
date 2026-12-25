@@ -1,26 +1,18 @@
 ---
 /* 造物 —— 抽屉行（原型在 lab/projects-drawer；样式见 styles/lists.css，交互由 scripts/list-projects.ts 经 site.ts 同步挂载）。
-   还是一行一件，点一下那一行就地拉开成一块高面板：简介、开头几句、链接、状态；
-   面板像一块从行底下翻下来的板（以上沿为轴从 -90° 转到 0）。
+   还是一行一件，点一下那一行就地拉开：右侧的简介原地化开、在题目下面重新显出来（和题目换字是同一种变化），
+   链接与入口从行底下翻出来（以上沿为轴从 -90° 转到 0）。.dr-say 是题目下面的那一份。
    立方体就在列表里：平时停在第一行或悬停那行的通道里，拉开时落进面板里的空位、身后再亮起光。
    进场：每行前面先跑过一根发丝线，行跟着从左右交替滑进来。 */
 import Base from '../../layouts/Base.astro';
 import { entriesOf, entryLang, entrySlug, secLabel } from '../../lib/entries';
 import { langOf, statusLabel, uiOf, withLang } from '../../lib/i18n';
-import { plain, dot, strip } from '../../lib/text';
+import { plain, dot } from '../../lib/text';
 
 const lang = langOf(Astro.url);
 const ui = uiOf(lang);
 const sec = secLabel('projects', lang);
 const list = await entriesOf('projects', lang);
-const excerpt = (md = '') => {
-  const t = strip(md)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !/^[-=]+$/.test(l))
-    .join(' ');
-  return t.length > 150 ? t.slice(0, 150) + '……' : t;
-};
 ---
 
 <Base title={sec.main} place="list" sec="projects">
@@ -32,7 +24,6 @@ const excerpt = (md = '') => {
         list.map((e, i) => {
           const own = e.data.title;
           const flat = e.data.plainTitle ?? plain(own);
-          const ex = excerpt(e.body);
           const fallbackLang = entryLang(e) !== lang ? 'zh-CN' : undefined;
           const slug = entrySlug(e);
           return (
@@ -62,7 +53,7 @@ const excerpt = (md = '') => {
                       <i />
                     </span>
                     <div class="dr-body" lang={fallbackLang}>
-                      {ex ? <p class="dr-ex">{ex}</p> : e.data.description && <p class="dr-ex dr-ex--d">{plain(e.data.description)}</p>}
+                      {e.data.description && <p class="dr-say" aria-hidden="true">{plain(e.data.description)}</p>}
                       <div class="dr-links">
                         {e.data.links.map((l) => (
                           <a href={l.href} target="_blank" rel="noopener" class="mono">
@@ -88,6 +79,7 @@ const excerpt = (md = '') => {
       /* 无 JS：抽屉全开着，每一件都看得到、进得去 */
       .dr-drawer { grid-template-rows: 1fr !important; }
       .dr-panel { transform: none !important; opacity: 1 !important; }
+      .dr-say { display: none !important; }
     </style>
   </noscript>
 </Base>
