@@ -14,7 +14,7 @@ const B = process.env.BASE || 'http://127.0.0.1:4321';
     p.on('pageerror', (e) => log.push(name + ' ' + e));
     p.on('console', (m) => m.type() === 'error' && !/404/.test(m.text()) && log.push(name + ' ' + m.text()));
     if (quiet) await p.addInitScript(() => { try { localStorage.setItem('xm-ave', 'off'); } catch {} });
-    await p.goto(B + url + (face === 'wake' ? '?face=wake' : ''), { waitUntil: 'networkidle' });
+    await p.goto(B + url + (url.includes('?') ? '&' : '?') + 'face=' + face, { waitUntil: 'networkidle' });
     await p.waitForTimeout(wait ?? 2700);
     if (act) await act(p);
     await p.screenshot({ path: path.join(OUT, name + '.png') });

@@ -13,7 +13,7 @@
    ───────────────────────────────────────────────────────────── */
 
 import { navigate } from 'astro:transitions/client';
-import { clamp, reducedMotion } from './lib';
+import { clamp, motionReduce, reducedMotion } from './lib';
 import { createToolStar } from './tool-star';
 import { flipFrom, onMixChange, onRealityChange, wakeMix, type Reality } from './reality';
 import { getLevel, isLive, isSounding, onLevels, playFx, rememberLevel, setLevel, toggleLevel, type Channel } from './sound';
@@ -275,7 +275,7 @@ export function initToolstar() {
   const inFind = () => !!document.getElementById('find');
 
   let RM = reducedMotion();
-  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => (RM = e.matches));
+  motionReduce.onChange(() => (RM = motionReduce.matches));
 
   const toolsN = root.querySelectorAll('[data-ring="tools"] > .ts-item').length;
   const rings = {
@@ -285,13 +285,12 @@ export function initToolstar() {
     months: new Ring(ringEl('months'), 246, 12, 62),
     set: new Ring(ringEl('set'), 168, 19, 66),
     setUi: new Ring(ringEl('set-ui'), 240, 14, 70),
-    setRead: new Ring(ringEl('set-read'), 240, 14, 70),
     setAve: new Ring(ringEl('set-ave'), 240, 12, 84),
   };
   const OUTER: Record<Tool, (keyof typeof rings)[]> = { sound: [], go: ['go'], find: ['tags', 'months'], page: [], set: ['set'] };
   /* 设置：第二圈是分类，点一类在第三圈摆出它的项（再点同一类收起） */
-  type SetCat = 'ui' | 'read' | 'ave';
-  const CAT_RING: Record<SetCat, keyof typeof rings> = { ui: 'setUi', read: 'setRead', ave: 'setAve' };
+  type SetCat = 'ui' | 'ave';
+  const CAT_RING: Record<SetCat, keyof typeof rings> = { ui: 'setUi', ave: 'setAve' };
   let setCat: SetCat | null = null;
 
   let open = false;
@@ -949,30 +948,14 @@ export function initToolstar() {
     });
   }
 
-  /* 多图瞬间怎么排：网格 / 并排 / 轮播（点一下换到下一种）。阅读窗现读；窗面由 wander.js 收到 xm-multi 就地重画 */
-  const multi = root.querySelector<HTMLButtonElement>('[data-multi]');
-  if (multi) {
-    const KINDS = uiOf(currentLang()).multiKinds;
-    let cur = 0;
-    try {
-      const i = KINDS.findIndex(([k]) => k === localStorage.getItem('xm-multi'));
-      if (i > 0) cur = i;
-    } catch {
-      /* 读不到就用网格 */
-    }
-    const v = multi.querySelector('[data-multi-v]')!;
-    v.textContent = KINDS[cur][1];
-    multi.addEventListener('click', () => {
-      cur = (cur + 1) % KINDS.length;
-      try {
-        if (cur) localStorage.setItem('xm-multi', KINDS[cur][0]);
-        else localStorage.removeItem('xm-multi');
-      } catch {
-        /* 存不下就算了 */
-      }
-      v.textContent = KINDS[cur][1];
-      // 漫游 / 检索里的窗就地重画（wander.js 接）
-      dispatchEvent(new CustomEvent('xm-multi'));
+  /* 动态：完整 / 从简（lib.ts 的 motionReduce）。系统已经要求从简时停在「从简」 */
+  const motion = root.querySelector<HTMLButtonElement>('[data-motion-toggle]');
+  if (motion) {
+    const sync = () => motion.setAttribute('aria-pressed', String(!motionReduce.matches));
+    sync();
+    motionReduce.onChange(sync);
+    motion.addEventListener('click', () => {
+      if (!motionReduce.bySystem) motionReduce.setLight(!motionReduce.matches);
     });
   }
 

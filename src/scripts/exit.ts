@@ -3,11 +3,12 @@
    · 画面是三种独立的效果（exit-fx.js：蚀 / 光隙 / 层层），洗牌着轮；全是「走到哪」的函数，所以能原样倒放。
    · 留下 / Esc：画面和声音从此刻一起倒回，最后一声落在原来的链接上。点空白不取消。
    · 前往：走完最后两拍，化白，在当前页跳转。浏览器后退回来（bfcache）时从白里倒着走回原页。
-   · 同一次来访里去过的站点不再停；带修饰键 / 中键照旧开新标签，不经过这里；RSS 与 NEXUS 也不走这里。
+   · 同一次来访里去过的站点不再停（设置里可改成每次都问）；带修饰键 / 中键照旧开新标签，不经过这里；RSS 与 NEXUS 也不走这里。
    · 减弱动态：不演效果，只淡入停住的那一幕。没有画布（WebGL2 不可用）时整件事不插手，链接照常走。
    原型与取舍：design/mocks/exit-door/
    ───────────────────────────────────────────────────────────── */
 import { createExit } from './exit-fx.js';
+import { motionReduce } from './lib';
 import { playExit, setSoundScene, type Voice } from './sound';
 
 const BEAT = 0.12;
@@ -20,10 +21,12 @@ const COARSE = [
   [1, 1, 2, 2, 3, 3, 4, 5, 6],
 ];
 const BEEN_KEY = 'xm-out';
+/** 设置里的「外链」：没存 = 同一站点只问一次；'always' = 每次都问 */
+const ASK_KEY = 'xm-exit-ask';
 
 type Mode = 'idle' | 'in' | 'hold' | 'out' | 'gone' | 'back';
 const html = document.documentElement;
-const mqReduce = matchMedia('(prefers-reduced-motion: reduce)');
+const mqReduce = motionReduce;
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 let fx: ReturnType<typeof createExit> | null = null;
@@ -68,6 +71,14 @@ const been = (): string[] => {
   }
 };
 
+const askOnce = () => {
+  try {
+    return localStorage.getItem(ASK_KEY) !== 'always';
+  } catch {
+    return true;
+  }
+};
+
 /* 掉帧时才降画布精度：连着几帧超时降一档，回到原页就还原，下次从这一档起 */
 let q = 1;
 let slow = 0;
@@ -106,7 +117,7 @@ function leave(a: HTMLAnchorElement) {
   const r = a.getBoundingClientRect();
   from = [r.left + r.width / 2, r.top + r.height / 2];
   if (!r.width || from[0] < 0 || from[1] < 0 || from[0] > innerWidth || from[1] > innerHeight) from = [...press];
-  nonstop = been().includes(host);
+  nonstop = askOnce() && been().includes(host);
   // 域名只在点号前断行
   $('exit-host').replaceChildren(
     ...u.host.replace(/^www\./, '').split(/(?=\.)/).flatMap((s, i) => (i ? [document.createElement('wbr'), s] : [s])),
@@ -267,6 +278,21 @@ export function warmExit(dpr: number, day: number): boolean {
 export function initExit(): void {
   $('exit-go').addEventListener('click', go);
   $('exit-stay').addEventListener('click', stay);
+  // 工具栏「设置 · 界面 · 外链」（循环圈里的复制件会把点击转给原件）
+  const opts = document.querySelectorAll<HTMLButtonElement>('[data-exit-once]');
+  const sync = () => opts.forEach((b) => b.setAttribute('aria-pressed', String(askOnce())));
+  sync();
+  opts.forEach((b) =>
+    b.addEventListener('click', () => {
+      try {
+        if (askOnce()) localStorage.setItem(ASK_KEY, 'always');
+        else localStorage.removeItem(ASK_KEY);
+      } catch {
+        /* 存不下就算了 */
+      }
+      sync();
+    }),
+  );
 }
 
 addEventListener('pointerdown', (e) => (press = [e.clientX, e.clientY]), true);

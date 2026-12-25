@@ -118,15 +118,6 @@ export function createToolStar(cv: HTMLCanvasElement) {
     g.setTransform(px / SIZE, 0, 0, px / SIZE, px / 2, px / 2);
     g.clearRect(-SIZE, -SIZE, SIZE * 2, SIZE * 2);
 
-    // 身后一圈很淡的底色：地面亮到同一个明度时，棱线也还分得出来
-    const halo = g.createRadialGradient(0, 0, 0, 0, 0, SIZE / 2);
-    const hc = mix([0.027, 0.039, 0.075], [0.925, 0.937, 0.98], day);
-    halo.addColorStop(0, rgb(hc, 0.66));
-    halo.addColorStop(0.5, rgb(hc, 0.34));
-    halo.addColorStop(1, rgb(hc, 0));
-    g.fillStyle = halo;
-    g.fillRect(-SIZE / 2, -SIZE / 2, SIZE, SIZE);
-
     const at = pose(a, b);
     const xy = (v: V3) => { const p = at(v); return [p[0] * R, -p[1] * R] as const; };
     g.lineJoin = 'round';
@@ -237,7 +228,7 @@ export function createToolStar(cv: HTMLCanvasElement) {
       aTo += 90 * turn;
       bTo += 90;
     },
-    /** 昼夜走到哪（0 夜 → 1 昼）：跟地面同一条渐变，身后那圈底色才始终和地面一致 */
+    /** 昼夜走到哪（0 夜 → 1 昼）：跟地面同一条渐变，和它一起变色 */
     look(mix: number) {
       day = mix;
       dirty = true;

@@ -1,3 +1,4 @@
+import { reducedMotion } from './lib';
 import { playFx } from './sound';
 import { whenBooted } from './booted';
 import { addSnapStops, narrow } from './narrow';
@@ -14,7 +15,7 @@ export function mountArticles(root: HTMLElement): () => void {
   ticks.forEach((b, k) => b.style.setProperty('--k', String(k)));
 
   const N = items.length;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = reducedMotion();
   // 按舞台量，不按 innerHeight：手机地址栏伸缩时格距不变
   const stage = root.querySelector<HTMLElement>('.wh-stage')!;
   const step = () => stage.offsetHeight * (narrow.matches ? 0.34 : 0.56); // 窄屏一格短一些，拇指轻划一下就够（同 lists.css）

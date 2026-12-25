@@ -22,6 +22,7 @@ import { AVE_VOICE } from '../data/ave-voice';
 import { initToolstar, toolstarPage } from './toolstar';
 import { initAve, aveEnterRoute, aveRouteEnd } from './ave';
 import { initCursor } from './cursor';
+import { motionReduce } from './lib';
 import { setFace, setMix, setFlipper, reapply } from './reality';
 import { paintHalos, type Halo } from './halo';
 import { mountArticles } from './list-articles';
@@ -64,6 +65,15 @@ const store = (k: string, v?: string) => {
 /* ── 昼 / 夜：只是地面的色板（正文里的 [[昼|夜]] 双面词跟着它） ── */
 const html = document.documentElement;
 let night = html.dataset.face !== 'wake'; // 头里那段内联脚本已经按 localStorage 定过
+/** 这一次来访里停在哪一面：「记住面」关着时，刷新与换语言靠它（Base.astro 头里读） */
+function storeVisitFace() {
+  try {
+    sessionStorage.setItem('xm-face', night ? '0' : '1');
+  } catch {
+    /* 存不下就从亮面开始 */
+  }
+}
+storeVisitFace();
 function applyFace() {
   html.dataset.face = night ? 'dream' : 'wake';
   for (const el of document.querySelectorAll<HTMLElement>('[data-morph]')) el.textContent = night ? el.dataset.dream! : el.dataset.true!;
@@ -160,7 +170,7 @@ let navSecHint: Sec | null = null;
 let unmountList: (() => void) | null = null;
 let first = true;
 let mounted: Element | null = null;
-const mqReduce = matchMedia('(prefers-reduced-motion: reduce)');
+const mqReduce = motionReduce;
 
 function startPulse(hold: boolean) {
   if (mqReduce.matches) return;
@@ -310,6 +320,7 @@ document.addEventListener('astro:page-load', mount);
 setFlipper(() => {
   night = !night;
   store('rm-day', night ? '0' : '1');
+  storeVisitFace();
   playFx(night ? 'flip-dream' : 'flip-wake');
   applyFace();
   if (mqReduce.matches) {
@@ -403,7 +414,7 @@ function crystalSlashSpan(
 document.addEventListener('click', (e) => {
   if (!(e.target as Element).closest?.('#crumb .here')) return;
   document.dispatchEvent(new CustomEvent('crumb:top'));
-  scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  scrollTo({ top: 0, behavior: mqReduce.matches ? 'instant' : 'smooth' });
 });
 
 /* 右上那行字：往下滚退开，往回滚或回到开头再出来；同一个方向攒够一小段才算，免得停靠时的微动让它闪 */
@@ -488,7 +499,7 @@ document.addEventListener('click', (e) => {
   if (door > 0) return;
   doorHref = a.href;
   playFx('gate-nexus');
-  door = matchMedia('(prefers-reduced-motion: reduce)').matches ? performance.now() - DOOR_MS + 380 : performance.now();
+  door = mqReduce.matches ? performance.now() - DOOR_MS + 380 : performance.now();
 });
 
 /* ── 交互悬停与外链音效 ── */

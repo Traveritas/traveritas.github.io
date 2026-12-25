@@ -11,6 +11,7 @@
        6. 三门呼应：悬停断章 / 闪念 / 造物时，标题折射内里染上对应淡色
    ───────────────────────────────────────────────────────────── */
 
+import { reducedMotion } from './lib';
 import { bakeTitleTexture, type TitleBake } from './title-sdf';
 
 export interface TitleGroundApi {
@@ -114,7 +115,7 @@ export function createHomeTitle(ground: TitleGroundApi | null): HomeTitleControl
 
   function onClick(e: MouseEvent) {
     if (!stage || !bake || !ready) return;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion()) return;
     const now = performance.now();
     // 散开与重凝期间不响应任何点击特效，等待自动恢复
     if (scatterActive) {

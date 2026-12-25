@@ -1,3 +1,4 @@
+import { reducedMotion } from './lib';
 import { playFx } from './sound';
 import { narrow } from './narrow';
 
@@ -77,7 +78,7 @@ export function mountProjects(root: HTMLElement): () => void {
     sig,
   );
 
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = reducedMotion();
   const W = 16; // 角频率：起步干脆、加速有力（配合 dr-x 的 data-x-lock，不再被 site.ts 二次滞后抹平）
   const Z = 0.76; // 位置阻尼比：轻度欠阻尼（约 2.5% 微过冲），落位有收刹的劲头而不显弹跳
   const ZS = 1; // 尺寸阻尼比：临界阻尼，展开收起抽屉时缩放稳妥不抖

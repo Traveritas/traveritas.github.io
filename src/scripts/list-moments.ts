@@ -1,3 +1,4 @@
+import { reducedMotion } from './lib';
 import { whenBooted } from './booted';
 import { addSnapStops, narrow } from './narrow';
 
@@ -11,7 +12,7 @@ export function mountMoments(root: HTMLElement): () => void {
   const line = root.querySelector<HTMLElement>('.tl-line')!;
   const xEl = root.querySelector<HTMLElement>('.tl-x')!;
   const L = parseFloat(getComputedStyle(root).getPropertyValue('--L')) || 2000;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = reducedMotion();
   const C = Math.cos((14 * Math.PI) / 180);
   const S = Math.sin((14 * Math.PI) / 180);
 

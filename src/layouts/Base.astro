@@ -87,7 +87,7 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
 ---
 
 <!doctype html>
-<html lang={ui.htmlLang} data-lang={lang} data-face="dream" transition:animate="none">
+<html lang={ui.htmlLang} data-lang={lang} data-face="wake" transition:animate="none">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -140,9 +140,13 @@ const jsonLdHtml = jsonLd ? JSON.stringify(jsonLd).replace(/</g, '\\u003c') : ''
       (function () {
         var q = new URLSearchParams(location.search).get('face');
         var day = null;
-        try { day = localStorage.getItem('rm-day'); } catch (e) {}
-        var night = q ? q !== 'wake' : day !== '1';
+        // 没来过的人先见亮面。「记住面」关着时只在这一次来访里跟着走，下次来又从亮面开始
+        try {
+          day = localStorage.getItem('xm-keep-face') === 'off' ? sessionStorage.getItem('xm-face') : localStorage.getItem('rm-day');
+        } catch (e) {}
+        var night = q ? q !== 'wake' : day === '0';
         var h = document.documentElement;
+        try { if (localStorage.getItem('xm-motion') === 'light') h.dataset.motion = 'light'; } catch (e) {}
         h.dataset.face = night ? 'dream' : 'wake';
         if (!h.classList.contains('booted')) h.classList.add('booting');
         // 语言偏好：中文页下若已设为 en，或首次来访且浏览器首选语言非中文，自动落到对应的 /en/...；

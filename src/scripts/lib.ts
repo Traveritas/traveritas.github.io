@@ -3,8 +3,37 @@
 export const clamp = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-export const reducedMotion = () =>
-  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* 动效从简：系统开了「减少动态效果」，或工具栏「设置 · 界面 · 动态」选了从简（html[data-motion='light']，
+   进页时由 Base.astro 头里的内联脚本写上）。用法同 MediaQueryList：.matches 现读，change 两种来源都会叫 */
+const MOTION_KEY = 'xm-motion';
+const sysReduce = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+const motionSubs = new Set<() => void>();
+const lightSet = () => typeof document !== 'undefined' && document.documentElement.dataset.motion === 'light';
+export const motionReduce = {
+  get matches() {
+    return !!sysReduce?.matches || lightSet();
+  },
+  /** 系统已经要求从简时，站内的开关不再起作用 */
+  get bySystem() {
+    return !!sysReduce?.matches;
+  },
+  onChange(cb: () => void) {
+    motionSubs.add(cb);
+    sysReduce?.addEventListener('change', cb);
+  },
+  setLight(v: boolean) {
+    if (v) document.documentElement.dataset.motion = 'light';
+    else delete document.documentElement.dataset.motion;
+    try {
+      if (v) localStorage.setItem(MOTION_KEY, 'light');
+      else localStorage.removeItem(MOTION_KEY);
+    } catch {
+      /* 存不下就只管这一次 */
+    }
+    for (const cb of motionSubs) cb();
+  },
+};
+export const reducedMotion = () => motionReduce.matches;
 
 export function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
