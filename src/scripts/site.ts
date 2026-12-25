@@ -7,7 +7,7 @@
    所以页与页之间不换背景——地面平移一段、变粗再一级级解析回来，晶体从旧位置飞到新位置。
    开屏：地面从一格极粗的夜色里一级级解析出来，字最后站起来。
    ───────────────────────────────────────────────────────────── */
-import { createGround, NIGHTS, QUIETS, bipyramid, shard, cubeClean, tesseractSlice, euler } from './ground.js';
+import { createGround, NIGHTS, QUIETS, bipyramid, shard, cubeClean, euler } from './ground.js';
 import {
   initSound,
   isSaveData,
@@ -30,7 +30,7 @@ import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
 import { createHomeTitle } from './title-home';
 import { copyDeck, initDeck, stepDeck } from './deck';
-import { attachExit, drawExit, initExit, stepExit, warmExit } from './exit';
+import { attachExit, drawExit, exitCovers, initExit, openGate, stepExit, warmExit } from './exit';
 import { LANG_KEY, currentLang, stripLang, swapLang, withLang, type Lang } from '../lib/i18n';
 
 type Sec = 'articles' | 'moments' | 'projects';
@@ -346,7 +346,6 @@ try {
   ground.mesh('essays', homeMeshes.articles);
   ground.mesh('moments', homeMeshes.moments);
   ground.mesh('projects', homeMeshes.projects);
-  ground.mesh('nexus', tesseractSlice(0.5));
 } catch {
   /* WebGL2 不可用时退回纯静态底色，不阻断页面进入 */
 }
@@ -447,16 +446,14 @@ addEventListener(
 );
 
 /* 晶体：三处各一颗，外加 NEXUS 门上那一颗（四维晶体的切面，切的位置一直在慢慢走，形也跟着变） */
-type Crys = Sec | 'nexus';
-const CRYS: Crys[] = [...ORDER, 'nexus'];
+type Crys = Sec;
+const CRYS: Crys[] = ORDER;
 const haloCv = document.createElement('canvas');
 const haloCtx = haloCv.getContext('2d')!;
-const TINT: Record<Crys, number[]> = { ...Object.fromEntries(ORDER.map((k) => [k, SECS[k].tint])), nexus: [0.93, 0.9, 1.0] } as Record<Crys, number[]>;
-const MESHOF: Record<Crys, string> = { ...MESH, nexus: 'nexus' };
+const TINT = Object.fromEntries(ORDER.map((k) => [k, SECS[k].tint])) as Record<Crys, number[]>;
 type X = { x: number; y: number; s: number; a: number; glow: number; spin: number; seen: boolean; el: Element | null; tx0: number; ty0: number };
 const XS = {} as Record<Crys, X>;
 for (const k of CRYS) XS[k] = { x: innerWidth / 2, y: innerHeight / 2, s: 0, a: 0, glow: 0, spin: 0, seen: false, el: null, tx0: 0, ty0: 0 };
-let slicePh = 0.4;
 
 /* 闪念：每张图取一个主色（缩成 16×16 按饱和度加权平均），悬停时它周围的地面染上这个色 */
 const wash = [0, 0, 0, 0];
@@ -488,21 +485,6 @@ function toneOf(img: HTMLImageElement) {
   else img.addEventListener('load', go, { once: true });
 }
 
-/* ── 进 NEXUS：开屏倒过来——格一拍拍变粗、晶体胀开，整屏化白，再跳过去（NEXUS 那边也从白里出来） ── */
-const DOOR = [1, 2, 3, 5, 8, 12, 18, 26, 40]; // 每拍 120ms
-const DOOR_MS = DOOR.length * 120 + 260;
-let door = -1;
-let doorHref = '';
-document.addEventListener('click', (e) => {
-  const a = (e.target as Element).closest?.<HTMLAnchorElement>('a[data-gate]');
-  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  if (door > 0) return;
-  doorHref = a.href;
-  playFx('gate-nexus');
-  door = mqReduce.matches ? performance.now() - DOOR_MS + 380 : performance.now();
-});
-
 /* ── 交互悬停与外链音效 ── */
 const SEC_FX: Record<Sec, FxId> = {
   articles: 'sec-articles',
@@ -517,7 +499,7 @@ let lastHoverEl: Element | null = null;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType === 'touch') return;
   const hit = (e.target as Element).closest?.(
-    'a.door[data-sec], a.sib, .pj > a, .ar > a, .mo, .wh-it.f > a, .tl-card, .dr-head, a.gate-door, .read .back, .lost-back',
+    'a.door[data-sec], a.sib, .pj > a, .ar > a, .mo, .wh-it.f > a, .tl-card, .dr-head, .read .back, .lost-back',
   );
   if (!hit || hit === lastHoverEl) return;
   if (e.relatedTarget instanceof Node && hit.contains(e.relatedTarget)) return;
@@ -525,8 +507,6 @@ document.addEventListener('pointerover', (e) => {
   if (hit.matches('a.door[data-sec], a.sib')) {
     const k = ((hit as HTMLElement).dataset.sec || hit.querySelector<HTMLElement>('[data-x]')?.dataset.x) as Sec | undefined;
     if (k && SEC_FX[k]) playFx(SEC_FX[k], { jitter: 0.012, pan: panOf(hit) });
-  } else if (hit.matches('a.gate-door')) {
-    playFx('hover', { jitter: 0.01, gain: 1.2, pan: 0 });
   } else if (hit.matches('.read .back, .lost-back')) {
     playFx('hover', { jitter: 0.014, gain: 1.1, pan: -0.25 });
   } else {
@@ -552,15 +532,9 @@ document.addEventListener('click', (e) => {
     'a[target="_blank"], a[href="/rss.xml"], a[href="/en/rss.xml"], a[href^="http"]',
   );
   // 走离站动画的外链到不了这里（已被 exit.ts 接管）；剩下的是订阅与带修饰键的
-  if (a && !a.hasAttribute('data-gate') && (a.origin !== location.origin || a.pathname.endsWith('.xml'))) playFx('outlink');
+  if (a && (a.origin !== location.origin || a.pathname.endsWith('.xml'))) playFx('outlink');
 });
-// 从 NEXUS 后退回来（bfcache）：不留一屏白
-addEventListener('pageshow', (e) => {
-  if (!e.persisted) return;
-  door = -1;
-  const w = document.querySelector<HTMLElement>('.gate-white');
-  if (w) w.style.opacity = '0';
-});
+let gateView: HTMLElement | null = null; // 已经替它开过门的那一页
 const mouse = [innerWidth / 2, innerHeight / 2];
 addEventListener('pointermove', (e) => {
   mouse[0] = e.clientX;
@@ -838,15 +812,6 @@ function frame(now: number) {
         finishBoot(now);
       }
     }
-  } else if (door > 0) {
-    const e = now - door;
-    st.coarse = reduced ? 1 : DOOR[Math.min(DOOR.length - 1, Math.floor(e / 120))];
-    const w = document.querySelector<HTMLElement>('.gate-white');
-    if (w) w.style.opacity = String(Math.min(1, Math.max(0, (e - DOOR_MS * 0.45) / (DOOR_MS * 0.5))));
-    if (e > DOOR_MS && doorHref) {
-      location.href = doorHref;
-      doorHref = '';
-    }
   } else if (pulseMode !== 'idle') {
     if (reduced) {
       pulseMode = 'idle';
@@ -884,6 +849,11 @@ function frame(now: number) {
     }
   }
   // 离站：正文、玻璃、晶体一起退开，地面跟着那九拍变粗（scripts/exit.ts）
+  // 直接打开 /gate/（或后退 / 前进走到它）：等开屏收完、页落定，自己演到停住的那一幕
+  if (route.place === 'gate' && gateView !== view && st.boot < 0 && now - bootDoneAt > 250 && pulseMode === 'idle') {
+    gateView = view;
+    if (openGate()) view.querySelector('.gate')?.classList.add('live');
+  }
   const ex = stepExit(now);
   if (ex) st.coarse = ex.coarse;
   const shown = view.classList.contains('in') && st.boot < 0 ? 1 : 0;
@@ -923,7 +893,6 @@ function frame(now: number) {
     slashGeom = { ox: hr.left + hr.width * 0.5, oy: hr.top + hr.height * 0.58 + 0.5, L, halfL: L * 0.5 };
   }
   const slashCuts: { a: number; b: number; k: number }[] = [];
-  const doorK = door > 0 ? Math.min(1, (now - door) / DOOR_MS) : 0;
   const reducedMotion = reduced;
   for (const name of CRYS) {
     const c = XS[name];
@@ -961,7 +930,7 @@ function frame(now: number) {
     // 主页首次加载完成后的进场错峰：三颗晶体顺着 14° 斜线依次凝结、微亮后落定
     let enterK = 1;
     let enterGlow = 0;
-    if (!reducedMotion && route.place === 'home' && bootDoneAt > 0 && name !== 'nexus') {
+    if (!reducedMotion && route.place === 'home' && bootDoneAt > 0) {
       const idx = ORDER.indexOf(name);
       const elapsed = now - bootDoneAt - (200 + idx * 140);
       if (elapsed < 0) {
@@ -981,25 +950,12 @@ function frame(now: number) {
     c.s += (ts * (1 + hov * 0.12) - c.s) * sp;
     c.a += (ta * enterK - c.a) * (reduced ? 1 : 1 - Math.exp(-dt * 6));
     c.glow += (hov - c.glow) * k(8);
-    // 三处的晶体悬停时转快一点；NEXUS 那一颗反过来，悬停时慢慢停住（切面也停在那儿）
-    const gate = name === 'nexus';
-    if (!reduced) c.spin += dt * (gate ? 0.18 * (1 - c.glow * 0.9) : 0.25 + c.glow * 1.1);
+    // 悬停时转快一点
+    if (!reduced) c.spin += dt * (0.25 + c.glow * 1.1);
     const sq = reduced ? 0 : xStepped ? Math.floor((c.spin * 12) / 1.4) * (1.4 / 12) : c.spin;
-    let size = c.s * (0.62 + 0.38 * enterK);
-    if (gate && c.a > 0.004) {
-      if (!reduced) {
-        slicePh += dt * 0.11 * (1 - c.glow * 0.92);
-        // 只在截角四面体 ↔ 正八面体之间走（再往外就只剩一枚光秃的四面体）
-        ground?.mesh('nexus', tesseractSlice(0.82 * Math.sin(slicePh)));
-      }
-      size *= 1 + (reduced ? 0 : doorK * doorK * 4);
-    }
-
+    const size = c.s * (0.62 + 0.38 * enterK);
     const ph = CRYS.indexOf(name) * 2.1;
-    // NEXUS 那一颗倾得更多、也晃得更多：总让人看见好几个面，不会正对成一片平的三角
-    const rot = gate
-      ? euler(0.62 + Math.sin(xq * 0.23) * 0.22, sq + ph, 0.32 + Math.sin(xq * 0.17) * 0.18)
-      : euler(0.35 + Math.sin(xq * 0.3 + ph) * 0.12, sq + ph, Math.sin(xq * 0.21 + ph) * 0.1);
+    const rot = euler(0.35 + Math.sin(xq * 0.3 + ph) * 0.12, sq + ph, Math.sin(xq * 0.21 + ph) * 0.1);
     // 锚点上写了 data-x-mask 的：把晶体实时屏幕位置与轮廓半径写到父容器的遮挡蒙版上（闪念时间线与挂线）
     if (el?.hasAttribute('data-x-mask') && el.parentElement) {
       const host = el.parentElement;
@@ -1015,7 +971,7 @@ function frame(now: number) {
     const hk = (el as HTMLElement | null)?.dataset.halo;
     if (hk && c.a > 0.01) halos.push({ kind: hk, x: c.x, y: c.y, s: size, a: c.a * st.viewA, glow: c.glow, p: (el as HTMLElement).dataset });
     const visA = c.a * (st.viewA * 0.6 + 0.4);
-    if (slashGeom && name !== 'nexus' && visA > 0.01 && size > 1) {
+    if (slashGeom && visA > 0.01 && size > 1) {
       const m = homeMeshes[name];
       if (m) {
         const span = crystalSlashSpan(m.P, rot, c.x, c.y, size, slashGeom.ox, slashGeom.oy, slashGeom.halfL);
@@ -1023,7 +979,7 @@ function frame(now: number) {
       }
     }
     crystals.push({
-      mesh: MESHOF[name],
+      mesh: MESH[name],
       x: c.x,
       y: c.y,
       size,
@@ -1113,10 +1069,10 @@ function frame(now: number) {
       for (const c of crystals) c.a *= ex.page;
     }
     const paint = () => ground!.draw({ q: ex?.q ?? 1, time: tq, night: st.tone, quiet: st.tone.slice(12), pan: st.pan, hot: dk?.hot ?? st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under: ex && ex.page < 0.5 ? null : under, title });
-    paint();
+    if (!ex || dk || !exitCovers()) paint();
     if (dk) copyDeck(document.getElementById('g') as HTMLCanvasElement);
-    if (ex) drawExit(ground.state.dpr, st.day);
-    else if (st.boot < 0 && now - bootDoneAt > 1500 && warmExit(ground.state.dpr, st.day)) paint();
+    if (ex) drawExit(ground.state.dpr, st.day, tq, st.pan);
+    else if (st.boot < 0 && now - bootDoneAt > 1500 && warmExit(ground.state.dpr, st.day, tq, st.pan)) paint();
     if (!glDrawn) {
       glDrawn = true;
       requestAnimationFrame(() => resolveGl());

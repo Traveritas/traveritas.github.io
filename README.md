@@ -26,7 +26,7 @@ src/
   components/
     chrome/           #   左下的星（Toolstar）与 Ave
     ListHead / Hits   #   名录页头、寻找页的结果
-  pages/              # 主页 / 三处名录 / [sec]/[...slug] 阅读页 / find 寻找 / tags / gate（NEXUS 的门）/ 404 / rss
+  pages/              # 主页 / 三处名录 / [sec]/[...slug] 阅读页 / find 寻找 / tags / gate（NEXUS 的门：站内点 NEXUS 就地演 `scripts/nexus-fx.js`，直接打开也演到同一幕）/ 404 / rss
   scripts/
     ground.js         #   地面 / 玻璃 / 晶体（WebGL2）
     site.ts           #   路由、换页、开屏、逐帧、NEXUS 的门

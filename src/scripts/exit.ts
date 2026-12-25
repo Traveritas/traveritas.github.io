@@ -3,11 +3,16 @@
    · 画面是三种独立的效果（exit-fx.js：蚀 / 光隙 / 层层），洗牌着轮；全是「走到哪」的函数，所以能原样倒放。
    · 留下 / Esc：画面和声音从此刻一起倒回，最后一声落在原来的链接上。点空白不取消。
    · 前往：走完最后两拍，化白，在当前页跳转。浏览器后退回来（bfcache）时从白里倒着走回原页。
-   · 同一次来访里去过的站点不再停（设置里可改成每次都问）；带修饰键 / 中键照旧开新标签，不经过这里；RSS 与 NEXUS 也不走这里。
+   · 同一次来访里去过的站点不再停（设置里可改成每次都问）；带修饰键 / 中键照旧开新标签，不经过这里；RSS 不走这里。
+   · 去 NEXUS 是单独的一种（nexus-fx.js：地面躺下来成了原野），不进洗牌、每次都停；停住的那一幕就是门。
+     站内链接写 /gate/：有这套就地演，没有（无 JS / 无 WebGL2）就真的走到 /gate/ 那一页。直接打开 /gate/ 也演到停住，留下 = 回主页。
    · 减弱动态：不演效果，只淡入停住的那一幕。没有画布（WebGL2 不可用）时整件事不插手，链接照常走。
    原型与取舍：design/mocks/exit-door/
    ───────────────────────────────────────────────────────────── */
+import { navigate } from 'astro:transitions/client';
+import { currentLang, stripLang, withLang } from '../lib/i18n';
 import { createExit } from './exit-fx.js';
+import { createNexusFx } from './nexus-fx.js';
 import { motionReduce } from './lib';
 import { playExit, setSoundScene, type Voice } from './sound';
 
@@ -19,7 +24,12 @@ const COARSE = [
   [1, 2, 3, 3, 4, 5, 5, 6, 8],
   [1, 2, 3, 5, 8, 12, 18, 26, 40],
   [1, 1, 2, 2, 3, 3, 4, 5, 6],
+  [1, 1, 1, 1, 1, 1, 1, 1, 1],
 ];
+const FADE = 0.26; // 正文退开用多久
+/** 去 NEXUS 的那一种 */
+const NEXUS = 3;
+const NEXUS_HREF = '/nexus/?from=blog';
 const BEEN_KEY = 'xm-out';
 /** 设置里的「外链」：没存 = 同一站点只问一次；'always' = 每次都问 */
 const ASK_KEY = 'xm-exit-ask';
@@ -30,6 +40,11 @@ const mqReduce = motionReduce;
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 let fx: ReturnType<typeof createExit> | null = null;
+let nx: ReturnType<typeof createNexusFx> | null = null;
+let direct = false; // 直接打开的 /gate/：身后没有原来那一页
+let painted = ''; // 地面上一次画时的画布尺寸
+let clean = false; // 手里那张地面是正文退完以后的，可以一直用
+let covered = false; // 这一帧地面没有重画
 let canvas: HTMLCanvasElement | null = null;
 let failed = false;
 let warm = 0;
@@ -101,6 +116,7 @@ function ready(): boolean {
   if (!fx && canvas && !failed) {
     try {
       fx = createExit(canvas);
+      nx = createNexusFx(canvas);
     } catch (e) {
       failed = true;
       console.warn('[exit]', e);
@@ -114,6 +130,7 @@ function leave(a: HTMLAnchorElement) {
   link = a;
   href = a.href;
   host = u.host;
+  direct = false;
   const r = a.getBoundingClientRect();
   from = [r.left + r.width / 2, r.top + r.height / 2];
   if (!r.width || from[0] < 0 || from[1] < 0 || from[0] > innerWidth || from[1] > innerHeight) from = [...press];
@@ -129,7 +146,29 @@ function leave(a: HTMLAnchorElement) {
     /* 编码不合规就照原样写 */
   }
   $('exit-path').textContent = path.replace(/\/$/, '');
+  $('exit-host').removeAttribute('aria-label');
   m = pick();
+  begin();
+}
+/** 去 NEXUS：a 是点的那个链接；null = 直接打开了 /gate/ */
+function toNexus(a: HTMLAnchorElement | null) {
+  link = a;
+  href = new URL(NEXUS_HREF, location.href).href;
+  direct = !a;
+  nonstop = false;
+  $('exit-host').textContent = 'ℕ𝔼𝕏𝕌𝕊';
+  $('exit-host').setAttribute('aria-label', 'NEXUS');
+  $('exit-path').textContent = '';
+  m = NEXUS;
+  begin();
+}
+/** /gate/ 那一页开好以后由 site.ts 叫一次。返回 false = 这里演不了，页上的链接照常用 */
+export function openGate(): boolean {
+  if (!ready()) return false;
+  if (mode === 'idle') toNexus(null);
+  return true;
+}
+function begin() {
   html.dataset.exit = String(m);
   t = 0;
   h = 0;
@@ -188,13 +227,21 @@ function stay() {
 function arrive() {
   mode = 'gone';
   try {
-    sessionStorage.setItem(BEEN_KEY, JSON.stringify([...new Set([...been(), host])]));
+    if (m !== NEXUS) sessionStorage.setItem(BEEN_KEY, JSON.stringify([...new Set([...been(), host])]));
   } catch {
     /* 记不住就下次再问一遍 */
   }
   location.href = href;
 }
 function comeBack() {
+  if (direct) {
+    // 从 NEXUS 后退到 /gate/：身后没有别的页，回到停住的那一幕
+    t = HOLD;
+    fade = 1;
+    last = performance.now();
+    setSoundScene(0.5);
+    return hold();
+  }
   t = END;
   mode = 'back';
   last = performance.now();
@@ -210,6 +257,11 @@ function done() {
   delete html.dataset.exit;
   for (const e of others()) e.inert = false;
   setSoundScene(1);
+  if (direct) {
+    direct = false;
+    if (stripLang(location.pathname).startsWith('/gate')) void navigate(withLang('/', currentLang()));
+    return;
+  }
   if (link?.isConnected) {
     link.focus({ preventScroll: true });
     if (!mqReduce.matches) link.animate([{ textShadow: '0 0 16px currentColor' }, { textShadow: '0 0 16px transparent' }], 700);
@@ -223,7 +275,7 @@ export function stepExit(now: number): { page: number; coarse: number; q: number
   const dt = clamp(ms / 1000, 0, 0.3); // 跟真实时间走：掉帧时画面不落后于声音
   last = now;
   if (mode === 'gone') seen = slow = 0;
-  else pace(ms);
+  else if (m !== NEXUS) pace(ms); // NEXUS 那一种按格画，降精度帮不上，换画布反而卡一下
   if (mode === 'in' || mode === 'out') {
     t += dt;
     if (!nonstop && mode === 'in' && t >= HOLD) {
@@ -246,17 +298,33 @@ export function stepExit(now: number): { page: number; coarse: number; q: number
     return null;
   }
   h += dt;
-  const page = mqReduce.matches ? 1 - fade : clamp(1 - t / 0.26);
+  const page = mqReduce.matches ? 1 - fade : clamp(1 - t / FADE);
   html.style.setProperty('--leave', page.toFixed(3));
-  return { page, coarse: mqReduce.matches ? 1 : COARSE[m][Math.min(8, Math.floor(t / BEAT))], q };
+  return { page, coarse: mqReduce.matches ? 1 : COARSE[m][Math.min(8, Math.floor(t / BEAT))], q: m === NEXUS ? 1 : q };
 }
 
 /* 每一拍先冲后缓 */
 const kick = (b: number) => Math.floor(b) + 1 - Math.pow(1 - (b - Math.floor(b)), 3);
+/** 去 NEXUS 时地面只在正文退开的那 0.26 秒里逐帧画，退完留一张给原野接着翻；落定以后全被盖住，也不用画。
+    倒回来时先补一张新的；画布尺寸变了也补一次（尺寸由 ground.draw() 定） */
+export function exitCovers(): boolean {
+  covered = false;
+  if (m !== NEXUS || mode === 'idle' || mqReduce.matches) return false;
+  const size = `${innerWidth}x${innerHeight}x${devicePixelRatio}`;
+  const held = t >= HOLD;
+  if (size === painted && t >= FADE && (held || clean)) covered = true;
+  clean = !held && t >= FADE;
+  painted = size;
+  return covered;
+}
 /** 紧跟在 ground.draw() 之后：离站时把效果画上去 */
-export function drawExit(dpr: number, day: number): void {
+export function drawExit(dpr: number, day: number, time: number, pan: number[]): void {
   if (mode === 'idle' || !ready()) return;
   const x = clamp((t - HOLD) / (END - HOLD));
+  if (m === NEXUS) {
+    const still = mqReduce.matches;
+    return nx!({ dpr, e: clamp(kick(Math.min(t / BEAT, 6.999)) / 7), x: still ? 0 : x, h: still ? 2 : h, time, pan, day, k: fade, copy: !covered });
+  }
   fx!({
     dpr,
     e: clamp(kick(Math.min(t / BEAT, 6.999)) / 7),
@@ -269,8 +337,14 @@ export function drawExit(dpr: number, day: number): void {
   });
 }
 /** 进站后闲下来时各画一遍（随即被地面盖掉），第一次点才不卡。返回 true 表示这一帧画过、地面要重画 */
-export function warmExit(dpr: number, day: number): boolean {
-  if (warm > 2 || mode !== 'idle' || !ready()) return false;
+export function warmExit(dpr: number, day: number, time: number, pan: number[]): boolean {
+  if (warm > 4 || mode !== 'idle' || !ready()) return false;
+  if (warm > 2) {
+    // 圆环里那几个字用的是系统里的后备字体，先找好，免得停住那一刻才去找
+    if (warm === 3) document.createElement('canvas').getContext('2d')?.fillText('ℕ𝔼𝕏𝕌𝕊', 0, 9);
+    nx!({ dpr, e: warm++ === 3 ? 0.5 : 1, x: 0, h: 0, time, pan, day, k: 1 });
+    return true;
+  }
   fx!({ dpr, e: 0.5, x: 0, h: 0, day, o: [0, 0], m: warm++, k: 1 });
   return true;
 }
@@ -299,10 +373,25 @@ addEventListener('pointerdown', (e) => (press = [e.clientX, e.clientY]), true);
 document.addEventListener('click', (e) => {
   const a = (e.target as Element).closest?.<HTMLAnchorElement>('a[href]');
   if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  if (!/^https?:$/.test(a.protocol) || a.origin === location.origin || a.hasAttribute('download') || a.hasAttribute('data-gate')) return;
+  if (!/^https?:$/.test(a.protocol) || a.origin === location.origin || a.hasAttribute('download')) return;
   if (html.classList.contains('booting') || !ready()) return;
   e.preventDefault();
   if (mode === 'idle') leave(a);
+});
+// 去 NEXUS 的站内链接。挂在 <html> 上，比 Astro 的换页（挂在 document 上）先到
+html.addEventListener('click', (e) => {
+  const a = (e.target as Element).closest?.<HTMLAnchorElement>('a[href]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (a.origin !== location.origin || !/^\/(?:gate|nexus)\/?$/.test(stripLang(a.pathname))) return;
+  if (html.classList.contains('booting') || !ready()) return;
+  e.preventDefault();
+  if (mode === 'idle') toNexus(a);
+});
+// 停着时用浏览器的后退 / 前进换了页：不再问，倒回去就停在新的那一页
+document.addEventListener('astro:before-preparation', () => {
+  if (mode !== 'in' && mode !== 'hold') return;
+  direct = false;
+  stay();
 });
 // 停着的时候：点空白不取消、也不把焦点点丢；页面不跟着滚
 addEventListener(

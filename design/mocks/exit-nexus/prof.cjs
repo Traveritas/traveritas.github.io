@@ -1,0 +1,10 @@
+/* BASE=… node prof.cjs：逐帧看去 NEXUS 开头那一秒卡在哪（帧间隔 / 脚本耗时 / 长任务），并和什么都不点时比 */
+const path=require('path');const {chromium}=require(path.join(require('child_process').execSync('npm root -g').toString().trim(),'@playwright','mcp','node_modules','playwright-core'));
+const B=process.env.BASE||'http://127.0.0.1:4399';
+(async()=>{const b=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--hide-scrollbars','--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist','--mute-audio']});
+const c=await b.newContext({viewport:{width:1920,height:1080}});await c.addInitScript(()=>{localStorage.setItem('xm-ave','off');const R=requestAnimationFrame.bind(window);window.__js=0;window.requestAnimationFrame=f=>R(t=>{const s=performance.now();f(t);window.__js+=performance.now()-s})});
+const p=await c.newPage();await p.goto(B+'/');await p.waitForFunction(()=>document.documentElement.classList.contains('booted')&&!document.documentElement.classList.contains('booting'));await p.waitForTimeout(4500);
+console.log(await p.evaluate(()=>{const g=document.createElement('canvas').getContext('webgl2'),e=g.getExtension('WEBGL_debug_renderer_info');return g.getParameter(e.UNMASKED_RENDERER_WEBGL)}));
+const run=click=>p.evaluate(click=>new Promise(r=>{const T=[];let l=performance.now();const s=l;if(click)document.querySelector(click).click();const k=performance.now()-s;const f=x=>{const j=__js;__js=0;T.push([Math.round(x-s),+(x-l).toFixed(0),+j.toFixed(1)]);l=x;if(x-s<1500)requestAnimationFrame(f);else r({click:+k.toFixed(1),avg:+((T.length-1)*1000/(T.at(-1)[0]-T[0][0])).toFixed(1),maxjs:Math.max(...T.map(t=>t[2])),slow:T.filter(t=>t[1]>20).map(t=>t.join('/')).join('  ')})};requestAnimationFrame(f)}),click);
+for(const [n,q] of [['静置',null],['NEXUS',"a.nx"],['NEXUS',"a.nx"],['NEXUS',"a.nx"],['GitHub','#view a[href="https://github.com/Traveritas"]'],['静置',null]]){console.log(n,JSON.stringify(await run(q)));if(q){await p.keyboard.press('Escape');await p.waitForFunction(()=>!document.documentElement.classList.contains('leaving'));await p.waitForTimeout(700)}}
+await b.close()})()
