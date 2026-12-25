@@ -1014,6 +1014,7 @@ function frame(now: number) {
   }
   wash[3] += ((toned?.dataset.tone ? 1 : 0) - wash[3]) * k(toned ? 2.2 : 1.6);
   view.style.setProperty('--sy', String(scrollY));
+  html.classList.toggle('read-on', route.place === 'read' && scrollY > 40); // 窄屏：读开以后左上角的字让位（底栏里有返回）
   for (let i = 0; i < 3; i++) st.hot[i] += (hotT[i] - st.hot[i]) * k(i === 2 ? 5 : 12);
 
   if (ground) {

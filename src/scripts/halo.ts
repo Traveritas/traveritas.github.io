@@ -6,6 +6,7 @@
    夜里是加上去的光，昼里是透过晶体的一层淡彩影。
    锚点上写 data-halo 就有：
      data-halo="articles"   断章 · 日晕：一圈内沿偏暖的光环，环上左右各一枚幻日；
+                            data-halo-dir="down" 整个转 90°，光朝下（窄屏：题目在晶体下面）；
                             data-halo-f 焦点（可带小数）。落定时右边那枚亮起、朝右拖出一道光，指着焦点那篇
      data-halo="moments"    闪念 · 华：贴着晶体的几圈彩色光晕；
                             data-halo-lock 0–1：吸住时收拢、清楚，走动时散开、变淡
@@ -73,6 +74,14 @@ function ring(c: C, x: number, y: number, r: number, wi: number, wo: number, inn
 
 /* 断章 · 日晕 */
 function articles(c: C, h: Halo, t: number) {
+  if (h.p.haloDir === 'down') {
+    c.save();
+    c.translate(h.x, h.y);
+    c.rotate(Math.PI / 2);
+    articles(c, { ...h, x: 0, y: 0, p: { ...h.p, haloDir: undefined } }, t);
+    c.restore();
+    return;
+  }
   const { x, y, s } = h;
   const A = h.a * (0.8 + h.glow * 0.45);
   const T = TINT.articles;

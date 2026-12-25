@@ -1,5 +1,6 @@
 import { playFx } from './sound';
 import { whenBooted } from './booted';
+import { addSnapStops, narrow } from './narrow';
 
 /** 断章（焦点轮）：挂载交互并在首帧同步完成滚筒排布，避免未定位时重叠闪现 */
 export function mountArticles(root: HTMLElement): () => void {
@@ -14,7 +15,10 @@ export function mountArticles(root: HTMLElement): () => void {
 
   const N = items.length;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const step = () => innerHeight * 0.56;
+  // 按舞台量，不按 innerHeight：手机地址栏伸缩时格距不变
+  const stage = root.querySelector<HTMLElement>('.wh-stage')!;
+  const step = () => stage.offsetHeight * (narrow.matches ? 0.34 : 0.56); // 窄屏一格短一些，拇指轻划一下就够（同 lists.css）
+  addSnapStops(root, items.map((_, i) => `calc(${i} * 34svh)`));
   const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
   // 回来时停在上次那一篇
@@ -52,6 +56,7 @@ export function mountArticles(root: HTMLElement): () => void {
   addEventListener(
     'scrollend',
     () => {
+      if (narrow.matches) return; // 窄屏由 scroll-snap 停靠
       const i = Math.round(scrollY / step());
       if (Math.abs(scrollY - i * step()) > 2) go(i);
     },
@@ -106,6 +111,43 @@ export function mountArticles(root: HTMLElement): () => void {
     tick();
   };
 
+  // 窄屏：不转筒。焦点那篇顶在晶体下面，后面几篇的题目依次排在它下方，读过的往上淡进晶体里
+  let head: number[] = [];
+  let full: number[] = [];
+  const measure = () => {
+    if (!narrow.matches) return;
+    const m = items.map((li) => {
+      const a = li.querySelector<HTMLElement>('a')!;
+      const more = li.querySelector<HTMLElement>('.wh-more')!;
+      return [a.offsetHeight - more.offsetHeight, more.scrollHeight];
+    });
+    head = m.map(([h]) => h);
+    full = m.map(([h, more]) => h + more);
+  };
+  const GAP = 44;
+  /** 焦点落在第 f 篇时，第 i 篇的顶边离焦点位置多远 */
+  const topAt = (i: number, f: number): number => {
+    if (f > N - 1) return topAt(i, N - 1) - (f - N + 1) * 120;
+    let y = 0;
+    for (let j = f; j < i; j++) y += (j === f ? full[j] : head[j]) + GAP;
+    for (let j = i; j < f; j++) y -= head[j] + GAP;
+    return y;
+  };
+  const placeNarrow = (li: HTMLElement, i: number, pos: number) => {
+    const d = i - pos;
+    const f0 = Math.floor(pos);
+    const y = topAt(i, f0) + (topAt(i, f0 + 1) - topAt(i, f0)) * (pos - f0);
+    const x = clamp(y * 0.2493, -40, 28);
+    const a = d < 0 ? 1 + d * 1.7 : d < 1 ? 1 - d * 0.42 : 0.58 - (d - 1) * 0.16;
+    const blur = d < 0 ? -d * 5 : Math.min(3, d * 0.7);
+    li.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${(1 - clamp(d, 0, 1) * 0.2).toFixed(3)})`;
+    li.style.opacity = clamp(a, 0, 1).toFixed(3);
+    li.style.filter = blur > 0.2 ? `blur(${blur.toFixed(1)}px)` : '';
+    (li.firstElementChild as HTMLElement).style.pointerEvents = d > -0.4 ? '' : 'none';
+    li.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
+  };
+  addEventListener('resize', measure, sig);
+
   let prev = performance.now();
   const render = (now: number) => {
     const dt = Math.min(0.05, Math.max(0, (now - prev) / 1000));
@@ -128,6 +170,13 @@ export function mountArticles(root: HTMLElement): () => void {
       ticks.forEach((b, i) => b.classList.toggle('f', i === f));
       countUp(items[f]);
     }
+    if (narrow.matches) {
+      if (head.length !== N) measure();
+      xEl.dataset.haloDir = 'down';
+      items.forEach((li, i) => placeNarrow(li, i, pos));
+      return;
+    }
+    delete xEl.dataset.haloDir;
     items.forEach((li, i) => {
       const d = i - pos;
       const ang = clamp(d * 0.36, -1.7, 1.7); // 一格约 20°
@@ -152,6 +201,7 @@ export function mountArticles(root: HTMLElement): () => void {
   whenBooted(() => {
     if (!alive) return;
     t0 = performance.now();
+    measure(); // 字体到齐后再量一次
     render(t0);
     root.classList.add('on');
   });

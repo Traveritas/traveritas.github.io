@@ -1,4 +1,5 @@
 import { whenBooted } from './booted';
+import { addSnapStops, narrow } from './narrow';
 
 /** 闪念（斜线时间带）：同步落位首帧并前移时间线起跑点，消除进页后的长空白 */
 export function mountMoments(root: HTMLElement): () => void {
@@ -44,6 +45,7 @@ export function mountMoments(root: HTMLElement): () => void {
   const nearest = (y: number) => its.reduce((b, it) => (Math.abs(it.d - y) < Math.abs(b.d - y) ? it : b), its[0]);
   const arm = (ms: number) => {
     clearTimeout(idle);
+    if (narrow.matches) return; // 窄屏由 scroll-snap 停靠
     idle = window.setTimeout(() => {
       if (performance.now() - lastWheel < 580) return arm(600);
       const n = nearest(scrollY);
@@ -68,6 +70,33 @@ export function mountMoments(root: HTMLElement): () => void {
       scrollTo({ top: its[Math.max(0, Math.min(its.length - 1, to))].d, behavior: 'smooth' });
     },
     sig,
+  );
+
+  addSnapStops(root, its.map((it) => `${it.d}px`));
+  // 线是斜着走的，横着划也该走得动：左划往后一条，右划往前一条（贴着屏边起手的留给系统返回）
+  let tx = -1;
+  let ty = 0;
+  root.addEventListener(
+    'touchstart',
+    (e) => {
+      const p = e.touches[0];
+      tx = e.touches.length === 1 && p.clientX > 24 && p.clientX < innerWidth - 24 ? p.clientX : -1;
+      ty = p.clientY;
+    },
+    { passive: true, ...sig },
+  );
+  root.addEventListener(
+    'touchend',
+    (e) => {
+      if (tx < 0 || !its.length || !narrow.matches) return;
+      const dx = e.changedTouches[0].clientX - tx;
+      const dy = e.changedTouches[0].clientY - ty;
+      tx = -1;
+      if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      const k = its.indexOf(nearest(scrollY)) - Math.sign(dx);
+      scrollTo({ top: its[Math.max(0, Math.min(its.length - 1, k))].d, behavior: reduced ? 'instant' : 'smooth' });
+    },
+    { passive: true, ...sig },
   );
 
   let t0 = Infinity;

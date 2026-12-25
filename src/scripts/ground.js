@@ -893,7 +893,11 @@ export function createGround(canvas) {
   function resize() {
     S.dpr = Math.min(devicePixelRatio || 1, 2);
     const W = Math.round(innerWidth * S.dpr), H = Math.round(innerHeight * S.dpr);
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W; canvas.height = H;
+      // 手机地址栏伸缩时 innerHeight ≠ 100vh：显示高度跟着画布走，晶体才不会偏离页面里的锚点
+      canvas.style.height = innerHeight + 'px';
+    }
     S.cellPx = Math.max(2, Math.round(S.cell * S.dpr));
     const nw = Math.ceil(W / S.cellPx) + 1, nh = Math.ceil(H / S.cellPx) + 1;
     if (nw !== gw || nh !== gh) {

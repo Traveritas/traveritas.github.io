@@ -1,4 +1,5 @@
 import { playFx } from './sound';
+import { narrow } from './narrow';
 
 /** 造物（抽屉行）：同步把立方体锚点放到第一行通道上，并处理抽屉展开与弹簧追踪 */
 export function mountProjects(root: HTMLElement): () => void {
@@ -9,9 +10,36 @@ export function mountProjects(root: HTMLElement): () => void {
   const rows = [...root.querySelectorAll<HTMLElement>('.dr-row')];
   if (!rows.length) return () => ac.abort();
 
+  // 窄屏展开 / 收起时按住点的那一行：上面的抽屉收拢不会把它带出屏外，板太长就慢慢提到页眉下面
+  let holdId = 0;
+  const release = () => cancelAnimationFrame(holdId);
+  addEventListener('touchstart', release, { passive: true, ...sig });
+  addEventListener('wheel', release, { passive: true, ...sig });
+  const holdRow = (row: HTMLElement) => {
+    release();
+    const st = performance.now();
+    const from = row.getBoundingClientRect().top;
+    const panel = row.querySelector<HTMLElement>('.dr-panel')!.offsetHeight + 30;
+    const end = from + row.querySelector<HTMLElement>('.dr-head')!.offsetHeight + panel;
+    const to = Math.max(72, Math.min(from, from - (end - (innerHeight - 24))));
+    const tick = (now: number) => {
+      const k = Math.min(1, Math.max(0, (now - st) / 800));
+      const want = from + (to - from) * (1 - (1 - k) ** 3);
+      scrollBy({ top: row.getBoundingClientRect().top - want, behavior: 'instant' });
+      if (k < 1) holdId = requestAnimationFrame(tick);
+    };
+    holdId = requestAnimationFrame(tick);
+  };
+
   // 悬停过的那一行；指针离开列表后它留在原处，不跳回第一行
   let hover: HTMLElement | null = null;
-  rows.forEach((row) => row.addEventListener('pointerenter', () => (hover = row), sig));
+  rows.forEach((row) => row.addEventListener('pointerenter', (e) => e.pointerType !== 'touch' && (hover = row), sig));
+  // 窄屏没有悬停：立方体跟着读到的位置走。那条看不见的线随滚动从屏幕上方移到下方，首行末行都轮得到
+  const readingRow = () => {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const y = innerHeight * (0.2 + 0.56 * (max > 0 ? Math.max(0, Math.min(1, scrollY / max)) : 0));
+    return rows.find((r) => r.getBoundingClientRect().bottom > y) ?? rows[rows.length - 1];
+  };
   rows.forEach((row) => {
     const btn = row.querySelector<HTMLButtonElement>('.dr-head')!;
     btn.addEventListener(
@@ -26,6 +54,7 @@ export function mountProjects(root: HTMLElement): () => void {
         if (!open) return;
         row.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
+        if (narrow.matches) return holdRow(row);
         setTimeout(() => {
           const r = row.getBoundingClientRect();
           if (r.bottom > innerHeight - 40 || r.top < 80) scrollBy({ top: r.top - 120, behavior: 'smooth' });
@@ -72,19 +101,20 @@ export function mountProjects(root: HTMLElement): () => void {
     let tx: number;
     let ty: number;
     let ts: number;
+    const rest = narrow.matches ? readingRow() : (hover ?? rows[0]);
     if (open) {
       const r = open.querySelector('.dr-slot i')!.getBoundingClientRect();
       tx = r.left + r.width / 2;
       ty = r.top + r.height / 2;
       ts = r.height;
     } else {
-      const r = (hover ?? rows[0]).querySelector('.dr-seat')!.getBoundingClientRect();
+      const r = rest.querySelector('.dr-seat')!.getBoundingClientRect();
       tx = r.left + r.width / 2;
       ty = r.top + r.height / 2;
-      ts = 64;
+      ts = narrow.matches ? 52 : 64;
     }
 
-    const at = open ?? hover ?? rows[0];
+    const at = open ?? rest;
     if (at !== here) {
       here?.classList.remove('here');
       at.classList.add('here');
@@ -134,6 +164,7 @@ export function mountProjects(root: HTMLElement): () => void {
 
   return () => {
     alive = false;
+    release();
     cancelAnimationFrame(rafId);
     ac.abort();
   };
