@@ -43,6 +43,7 @@
   - `src/scripts/ground.js` & `src/scripts/site.ts`：整站一张画布——像素流光的地面、玻璃、各处的晶体；路由、换页（平移地面 + 先粗再解析）、开屏、NEXUS 的门；
   - `src/components/chrome/Toolstar.astro` & `src/scripts/toolstar.ts`：左下角的三轴六尖星与同心轨道（去处 / 寻找 / 本页 / 昼夜 / 声音 / 设置）；
   - `src/components/chrome/Ave.astro` & `src/scripts/ave.ts`：右下角的 Ave 旁白（台词表 `src/data/ave-lines.ts`；新站换页不重载，按页挑话由 site.ts 调 `aveEnterRoute` / `aveRouteEnd`）；
+  - `src/scripts/exit.ts` & `exit-fx.js`：外链的离站动画（三种效果轮着来，停住问「留下 / 前往」，留下与后退回来都倒放）；所以外链不写 `target="_blank"`；
   - `src/scripts/reality.ts`：昼夜两面（正文里的 `[[昼|夜]]` 双面词跟着它）；
   - `src/styles/tokens.css` & `site.css`：令牌与全站样式。
   - `legacy/wander/`：上一版的静态快照，定格，不要改。
@@ -61,7 +62,7 @@
 - **Ave（右下角旁白）/ 台词 / 她的声音**：
   👉 必读 `docs/design/ave.md`（台词表与出现条件、`npm run ave` 预渲染、节奏参数、声源许可）。Ave 的台词按作者本人的判断写，不套上面的文风红线，也不要替作者改词。
 - **环境声 / 两态 BGM / 换音频**：
-  👉 必读 `docs/design/bgm.md`（等响流水线 `design/audio/normalize-bgm.mjs`、两态交叉换面机制、换音频后的重跑与验收步骤）。
+  👉 必读 `docs/design/bgm.md`（曲目清单 `src/data/tracks.ts`、音效导出 `design/audio/export-fx.py`、等响流水线 `design/audio/normalize-bgm.mjs`、两态交叉换面机制、换音频后的重跑与验收步骤）。
 - **深层审美判定 / 视觉母题与哲学背景**：
   👉 查阅 `docs/design/aesthetic-direction.md`（包含“醒梦”核心概念、花/玻璃母题、色彩分工与验收自检清单）。
 - **新建内容模板**：

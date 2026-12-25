@@ -46,7 +46,7 @@ export function mountProjects(root: HTMLElement): () => void {
       'click',
       () => {
         const open = !row.classList.contains('open');
-        playFx(open ? 'tap' : 'back', { gain: open ? 0.92 : 0.84, jitter: 0.012 });
+        playFx(open ? 'tap' : 'back', { jitter: 0.012 });
         rows.forEach((r) => {
           r.classList.remove('open');
           r.querySelector('.dr-head')!.setAttribute('aria-expanded', 'false');

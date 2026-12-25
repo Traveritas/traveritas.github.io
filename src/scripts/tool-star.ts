@@ -72,7 +72,7 @@ function pose(a: number, b: number) {
 export function createToolStar(cv: HTMLCanvasElement) {
   const g = cv.getContext('2d');
   let a = 0, b = 0, aTo = 0, bTo = 0;
-  let day = 1, dayTo = 1;
+  let day = 1, dirty = false;
   let turn = 1;
 
   // 先画在 4 倍大的底稿上，再两次对半缩到恰好一格对一格屏幕像素：
@@ -215,16 +215,15 @@ export function createToolStar(cv: HTMLCanvasElement) {
     draw,
     /** 走一帧；还在动就返回 true */
     step(dt: number, still: boolean) {
-      const was = moving() || Math.abs(dayTo - day) > 0.004;
+      const was = moving() || dirty;
       if (!was) return false;
       const k = still ? 1 : 1 - Math.exp(-dt * 4.2);
       a += (aTo - a) * k;
       b += (bTo - b) * k;
-      day += (dayTo - day) * (still ? 1 : 1 - Math.exp(-dt * 7));
       if (!moving()) a = b = aTo = bTo = 0; // 90° 的整数倍都是同一个样子，归零不跳
-      if (Math.abs(dayTo - day) <= 0.004) day = dayTo;
+      dirty = false;
       draw();
-      return moving() || day !== dayTo;
+      return moving();
     },
     /** 悬停：转一下；还在转就不叠 */
     nudge() {
@@ -238,8 +237,10 @@ export function createToolStar(cv: HTMLCanvasElement) {
       aTo += 90 * turn;
       bTo += 90;
     },
-    look(isDay: boolean) {
-      dayTo = isDay ? 1 : 0;
+    /** 昼夜走到哪（0 夜 → 1 昼）：跟地面同一条渐变，身后那圈底色才始终和地面一致 */
+    look(mix: number) {
+      day = mix;
+      dirty = true;
     },
   };
 }

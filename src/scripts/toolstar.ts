@@ -15,7 +15,7 @@
 import { navigate } from 'astro:transitions/client';
 import { clamp, reducedMotion } from './lib';
 import { createToolStar } from './tool-star';
-import { flipFrom, onRealityChange, type Reality } from './reality';
+import { flipFrom, onMixChange, onRealityChange, wakeMix, type Reality } from './reality';
 import { getLevel, isLive, isSounding, onLevels, playFx, rememberLevel, setLevel, toggleLevel, type Channel } from './sound';
 import { currentLang, uiOf, withLang } from '../lib/i18n';
 
@@ -225,7 +225,7 @@ class Ring {
     const d = this.detent();
     if (d !== this.lastDetent) {
       this.lastDetent = d;
-      playFx('ring-tick', { jitter: 0.018, gain: 0.52 });
+      playFx('ring-tick', { jitter: 0.018 });
     }
   }
 
@@ -571,7 +571,7 @@ export function initToolstar() {
     const nowStep = Math.round(getLevel(ch) * 20);
     // 跨过 5% 刻度时轻点一记（FX 从 0 启封自带 unlock 应答音，不叠加）
     if (nowStep !== prevStep && !(ch === 'fx' && prev === 0)) {
-      playFx('ring-tick', { jitter: 0.015, gain: 0.36 });
+      playFx('ring-tick', { jitter: 0.015, gain: 0.7 });
     }
   };
   for (const v of vols) {
@@ -620,7 +620,7 @@ export function initToolstar() {
       toggleLevel(v.ch);
       // FX 从 0 启封自带 unlock 应答音；把 FX 自己关成 0 时不发声
       if (v.ch === 'fx') return;
-      playFx(prev > 0 ? 'back' : 'tap', { gain: 0.86 });
+      playFx(prev > 0 ? 'back' : 'tap');
     });
   }
 
@@ -799,7 +799,7 @@ export function initToolstar() {
         return;
       }
       const closing = tool === t;
-      playFx(closing ? 'back' : 'tap', { gain: 0.9 });
+      playFx(closing ? 'back' : 'tap');
       setTool(closing ? null : (t as Tool));
     });
   }
@@ -808,7 +808,7 @@ export function initToolstar() {
       const c = b.dataset.setCat as SetCat;
       const closing = setCat === c;
       setCat = closing ? null : c;
-      playFx(closing ? 'back' : 'tap', { gain: 0.9 });
+      playFx(closing ? 'back' : 'tap');
       sync();
     });
   }
@@ -818,12 +818,12 @@ export function initToolstar() {
     const setItem = t.closest<HTMLElement>('[data-ring^="set-"] > .ts-item');
     if (setItem) {
       const pressed = setItem.getAttribute('aria-pressed');
-      if (pressed !== null) playFx(pressed === 'true' ? 'tap' : 'back', { gain: 0.88, jitter: 0.012 });
-      else playFx('tap', { gain: 0.88, jitter: 0.014 });
+      if (pressed !== null) playFx(pressed === 'true' ? 'tap' : 'back', { jitter: 0.012 });
+      else playFx('tap', { jitter: 0.014 });
       return;
     }
     if (t.closest('.ts-seg button, .ts-toc a')) {
-      playFx('tap', { gain: 0.86, jitter: 0.015 });
+      playFx('tap', { jitter: 0.015 });
     }
   });
   // 设置里「音量 → 声音」：直接换到声音那三圈
@@ -863,9 +863,14 @@ export function initToolstar() {
   });
 
   let turnT = 0;
+  const lookMix = () => {
+    gem.look(wakeMix());
+    kick();
+  };
+  onMixChange(lookMix);
+  lookMix();
   onRealityChange((r) => {
     reality = r;
-    gem.look(r !== 'dream');
     root.querySelector('.ts-tool[data-t="face"]')?.classList.remove('is-turning');
     if (open) refreshCaption();
     kick();
@@ -909,7 +914,7 @@ export function initToolstar() {
       const removing = has(ws, w);
       if (removing) ws = ws.filter((x) => x.toLowerCase() !== w.toLowerCase());
       else ws = [...(isMonth(w) ? ws.filter((x) => !isMonth(x)) : ws), w]; // 年月一次只取一个
-      playFx(removing ? 'back' : 'tap', { gain: 0.88, jitter: 0.014 });
+      playFx(removing ? 'back' : 'tap', { jitter: 0.014 });
       field.value = ws.join(' ');
       find(field.value);
     });
@@ -1051,14 +1056,14 @@ export function initToolstar() {
     dockPageBtn?.addEventListener('click', () => {
       if (dockPageOpen) {
         dockPageOpen = false;
-        playFx('back', { gain: 0.88 });
+        playFx('back');
         sync();
       } else {
         open = false;
         tool = null;
         setCaption('');
         dockPageOpen = true;
-        playFx('tap', { gain: 0.88 });
+        playFx('tap');
         markToc();
         sync();
       }

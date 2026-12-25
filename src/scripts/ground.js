@@ -899,8 +899,9 @@ export function createGround(canvas) {
   }
 
   const S = { dpr: 1, cell: 4, cellPx: 4 };
-  function resize() {
-    S.dpr = Math.min(devicePixelRatio || 1, 2);
+  /* q：画布精度（离站动画掉帧时会 < 1），平时 1 */
+  function resize(q = 1) {
+    S.dpr = Math.min(devicePixelRatio || 1, 2) * q;
     const W = Math.round(innerWidth * S.dpr), H = Math.round(innerHeight * S.dpr);
     if (canvas.width !== W || canvas.height !== H) {
       canvas.width = W; canvas.height = H;
@@ -926,7 +927,7 @@ export function createGround(canvas) {
   const pal = new Float32Array(12);
   /* f: { time, night: 12 个数（四档夜色）, quiet:[下沿,上沿], pan:[x,y], hot:[x,y,k] (css px), mouse:[x,y], day, coarse, glass:[{x,y,w,h,r,a,fill}], crystals:[{mesh,x,y,size,rot,a,tint,glow}], wash:[r,g,b,k], washAt:[x,y,r] (css px), under?: 2D 画布（铺满视口，分辨率随意，按格取样） } */
   function draw(f) {
-    resize();
+    resize(f.q);
     const W = canvas.width, H = canvas.height, d = S.dpr, cp = S.cellPx;
     for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) pal[i * 3 + j] = f.night[i * 3 + j] + (DAY[i][j] - f.night[i * 3 + j]) * f.day;
 

@@ -1,39 +1,9 @@
-/* 本文件由 design/audio/export-fx.mjs 生成，勿手改。
-   成片在 public/audio/fx/，共 15 条（合计 240.1 KB）；
-   靠版本号把 URL 区分开，换稿后浏览器才会取新音效。重跑 export-fx.mjs 后记得一起提交。 */
-export const FX_VERSION = 'e83b6216';
-
-export type FxId =
-  | 'hover'
-  | 'confirm'
-  | 'tap'
-  | 'back'
-  | 'outlink'
-  | 'star-open'
-  | 'star-close'
-  | 'ring-tick'
-  | 'flip-dream'
-  | 'flip-wake'
-  | 'gate-nexus'
-  | 'sec-articles'
-  | 'sec-moments'
-  | 'sec-projects'
-  | 'unlock';
-
-export const FX_IDS: readonly FxId[] = [
-  'hover',
-  'confirm',
-  'tap',
-  'back',
-  'outlink',
-  'star-open',
-  'star-close',
-  'ring-tick',
-  'flip-dream',
-  'flip-wake',
-  'gate-nexus',
-  'sec-articles',
-  'sec-moments',
-  'sec-projects',
-  'unlock',
-];
+/* 本文件由 design/audio/export-fx.py 生成，勿手改。
+   成片在 public/audio/fx/：<调>-<面>-<main|exit>.bin，一包里首尾相接放着多条 mp3，FX_INDEX 记每条的 [起点, 长度]（字节）。
+   同一个名字有几条的，是同一触的几次「不同的碰法」，运行时轮着挑。重跑后记得一起提交。 */
+export const FX_VERSION = 'f6281dc8';
+export type FxKey = 'piano' | 'site';
+export type FxId = 'ring-tick' | 'hover' | 'sec-articles' | 'sec-moments' | 'sec-projects' | 'back' | 'tap' | 'outlink' | 'confirm' | 'star-close' | 'star-open' | 'unlock' | 'flip-dream' | 'flip-wake' | 'gate-nexus';
+/** 离站的门：进（七拍停住）/ 停着（循环）/ 出 / 一口气走完 / 从停处倒回 / 从头倒回 */
+export type ExitClip = 'exit-in' | 'exit-hold' | 'exit-out' | 'exit-full' | 'exit-back' | 'exit-fullback';
+export const FX_INDEX: Record<string, Partial<Record<FxId | ExitClip, [number, number][]>>> = {"piano-wake-main":{"ring-tick":[[0,1988],[1988,2036],[4024,2036],[6060,2132]],"hover":[[8192,3812],[12004,4364],[16368,3908],[20276,4244]],"sec-articles":[[24520,8492]],"sec-moments":[[33012,8396]],"sec-projects":[[41408,5900]],"back":[[47308,3812],[51120,4028],[55148,3788]],"tap":[[58936,4604],[63540,4868],[68408,4388],[72796,4580]],"outlink":[[77376,8708]],"confirm":[[86084,9236],[95320,9284]],"star-close":[[104604,10868]],"star-open":[[115472,16844]],"unlock":[[132316,19292]],"flip-dream":[[151608,50324]],"flip-wake":[[201932,49580]],"gate-nexus":[[251512,63956]]},"piano-wake-exit":{"exit-in":[[0,54620]],"exit-hold":[[54620,97388]],"exit-out":[[152008,67532]],"exit-full":[[219540,82100]],"exit-back":[[301640,37556]],"exit-fullback":[[339196,46196]]},"piano-dream-main":{"ring-tick":[[0,1988],[1988,2036],[4024,2036],[6060,2060]],"hover":[[8120,4652],[12772,4796],[17568,4772],[22340,4604]],"sec-articles":[[26944,8996]],"sec-moments":[[35940,9068]],"sec-projects":[[45008,5876]],"back":[[50884,3740],[54624,3980],[58604,3740]],"tap":[[62344,4580],[66924,4892],[71816,4364],[76180,4460]],"outlink":[[80640,9548]],"confirm":[[90188,11252],[101440,11300]],"star-close":[[112740,10964]],"star-open":[[123704,18524]],"unlock":[[142228,21092]],"flip-dream":[[163320,52076]],"flip-wake":[[215396,50108]],"gate-nexus":[[265504,64028]]},"piano-dream-exit":{"exit-in":[[0,55916]],"exit-hold":[[55916,97772]],"exit-out":[[153688,68756]],"exit-full":[[222444,83540]],"exit-back":[[305984,38324]],"exit-fullback":[[344308,46868]]},"site-wake-main":{"ring-tick":[[0,2012],[2012,1988],[4000,1988],[5988,2060]],"hover":[[8048,4004],[12052,4076],[16128,3956],[20084,4076]],"sec-articles":[[24160,8228]],"sec-moments":[[32388,8612]],"sec-projects":[[41000,6308]],"back":[[47308,3788],[51096,3740],[54836,3692]],"tap":[[58528,4412],[62940,4796],[67736,4316],[72052,4628]],"outlink":[[76680,8780]],"confirm":[[85460,9740],[95200,9956]],"star-close":[[105156,10340]],"star-open":[[115496,16148]],"unlock":[[131644,18188]],"flip-dream":[[149832,46628]],"flip-wake":[[196460,48812]],"gate-nexus":[[245272,61172]]},"site-wake-exit":{"exit-in":[[0,54908]],"exit-hold":[[54908,93836]],"exit-out":[[148744,65708]],"exit-full":[[214452,80396]],"exit-back":[[294848,38564]],"exit-fullback":[[333412,46820]]},"site-dream-main":{"ring-tick":[[0,1988],[1988,1964],[3952,1964],[5916,2060]],"hover":[[7976,4796],[12772,4388],[17160,4772],[21932,4676]],"sec-articles":[[26608,9044]],"sec-moments":[[35652,9284]],"sec-projects":[[44936,6380]],"back":[[51316,3740],[55056,3740],[58796,3644]],"tap":[[62440,4364],[66804,4676],[71480,4292],[75772,4580]],"outlink":[[80352,9452]],"confirm":[[89804,11756],[101560,11348]],"star-close":[[112908,10604]],"star-open":[[123512,18092]],"unlock":[[141604,19820]],"flip-dream":[[161424,48572]],"flip-wake":[[209996,49820]],"gate-nexus":[[259816,61292]]},"site-dream-exit":{"exit-in":[[0,56132]],"exit-hold":[[56132,94076]],"exit-out":[[150208,66860]],"exit-full":[[217068,81740]],"exit-back":[[298808,39260]],"exit-fullback":[[338068,47660]]}};

@@ -27,19 +27,22 @@
    ───────────────────────────────────────────────────────────── */
 
 import { clamp } from './lib';
-import { BGM_VERSION, OPEN_SEAM } from '../data/bgm-assets';
-import { FX_IDS, FX_VERSION, type FxId } from '../data/fx-assets';
+import { DEFAULT_TRACK, TRACKS, type TrackId } from '../data/tracks';
+import { FX_INDEX, FX_VERSION, type ExitClip, type FxId, type FxKey } from '../data/fx-assets';
 import { getReality, wakeMix, type Reality } from './reality';
 
-export type { FxId };
+export type { FxId, TrackId };
 
 type Seg = 'open' | 'loop';
 const FORMS: Reality[] = ['wake', 'dream'];
 const DIR = '/audio';
 const STORE_KEY = 'xm-sound';
+const TRACK_KEY = 'xm-track';
+/** 正在用的曲子（src/data/tracks.ts）。音效的调也跟着它 */
+let track: TrackId = DEFAULT_TRACK;
 /* 成片文件名固定，换稿后路径不变——URL 上挂内容版本号，否则浏览器会把缓存里的
-   旧曲子一直用下去（换音频后重跑 design/audio/normalize-bgm.mjs 会更新版本号） */
-const url = (key: string) => `${DIR}/${key}.mp3?v=${BGM_VERSION}`;
+   旧曲子一直用下去 */
+const url = (key: string) => `${TRACKS[track].dir}/${key}.mp3?v=${TRACKS[track].version}`;
 
 /* ── 参数 ───────────────────────────────────────────── */
 /** 出场淡入（秒）。点开是明确手势，不必太软 */
@@ -83,6 +86,8 @@ interface Stored {
   offAt?: number;
   /** 段落时长（首次放出来后记下）：站内换页时缓冲还没到手也要能算相位 */
   durs?: { open?: number; loop?: number };
+  /** 这条弧线是哪首曲子的：换过曲子就不能接着算相位 */
+  track?: string;
 }
 
 /* ── 运行时 ─────────────────────────────────────────── */
@@ -217,8 +222,8 @@ export function preloadCoreAudio(
     items.push({ src, loaded: 0, total: est });
   };
 
-  push(url(`${face}-open`), face === 'dream' ? 953_000 : 785_000);
-  for (const id of FX_IDS) push(fxUrl(id), 16_000);
+  push(url(`${face}-open`), TRACKS[track].openBytes[face]);
+  push(packUrl(TRACKS[track].fx, face, 'main'), 330_000);
   for (const src of voiceSrcs) push(src, 10_500);
 
   if (!items.length) {
@@ -334,6 +339,7 @@ function load(form: Reality, seg: Seg): Promise<AudioBuffer | null> {
   if (got) return Promise.resolve(got);
   const flying = inflight.get(key);
   if (flying) return flying;
+  const mine = track;
   const p = (async () => {
     if (!ctx) return null;
     const src = url(key);
@@ -341,6 +347,7 @@ function load(form: Reality, seg: Seg): Promise<AudioBuffer | null> {
     if (!raw || !ctx) return null;
     const decoded = await ctx.decodeAudioData(raw.slice(0));
     rawAudio.delete(src);
+    if (mine !== track) return null; // 取的工夫里换了曲子
     buffers.set(key, decoded);
     if (seg === 'loop') peaks.set(key, peakOf(decoded));
     if (seg === 'open' || seg === 'loop') {
@@ -362,7 +369,7 @@ function load(form: Reality, seg: Seg): Promise<AudioBuffer | null> {
       // 这一趟有结果了就从「在飞」里摘掉：成功的话 buffers 已命中，不会重取；
       // 失败（网络抖一下、ctx 还没建好）则留给下一次——否则一次失手会把这条曲子
       // 在整次来访里永久钉死成 null：音量亮着、永远不出声，只有重开才恢复。
-      inflight.delete(key);
+      if (inflight.get(key) === p) inflight.delete(key);
     });
   inflight.set(key, p);
   return p;
@@ -448,6 +455,11 @@ const sceneHub = (G.__xmScene ??= { level: 1, apply: null });
 sceneHub.apply = () => {
   if (ctx && scene) scene.gain.setTargetAtTime(sceneHub.level, now(), SCENE_TAU);
 };
+
+export function setSoundScene(level: number): void {
+  sceneHub.level = level;
+  sceneHub.apply?.();
+}
 
 /* ── Ave 的人声 ─────────────────────────────────────
    与环境声共用一个 AudioContext，音量单独一路（与环境声互不相干）：那路不为 0、ctx 在跑才出声，
@@ -576,12 +588,15 @@ function stopVoice() {
 
 /* ── 交互音效（FX）─────────────────────────────────────
    与环境声 / Ave 共用同一个 AudioContext，单独一路 fxGain 直出。
-   没开声（levels.fx === 0）一个字节都不取；开启后串行整包预取（见 FX_IDS），
-   解码后缓存在内存里，悬停、刻度、分级点击与换面均零等待触发。 */
-const fxUrl = (id: FxId) => `${DIR}/fx/${id}.mp3?v=${FX_VERSION}`;
-const fxBufs = new Map<FxId, AudioBuffer>();
-const fxInflight = new Map<FxId, Promise<AudioBuffer | null>>();
+   素材按「曲子的调 × 昼夜」成包（见 src/data/fx-assets.ts）：同一个名字有几条不同的碰法，轮着挑、不连着重复；
+   没开声（levels.fx === 0）一个字节都不解；开启后先解眼前这一面，再解另一面，离站那几段排在最后。
+   每条的轻重做在成片里（synth.py 的 LEVEL），这里的 gain 只用来说「这一处比平常轻 / 重」。 */
+type Pack = 'main' | 'exit';
+const packUrl = (key: FxKey, face: Reality, pack: Pack) => `${DIR}/fx/${key}-${face}-${pack}.bin?v=${FX_VERSION}`;
+const fxBufs = new Map<string, AudioBuffer[]>(); // `${调}-${面}-${名字}`
+const fxInflight = new Map<string, Promise<void>>();
 const fxLastAt = new Map<FxId, number>();
+const fxLastTake = new Map<string, number>();
 let fxWarming = false;
 let flipFxSrc: AudioBufferSourceNode | null = null;
 
@@ -597,50 +612,91 @@ const FX_THROTTLE: Partial<Record<FxId, number>> = {
   outlink: 60,
 };
 
-function loadFx(c: AudioContext, id: FxId): Promise<AudioBuffer | null> {
-  const got = fxBufs.get(id);
-  if (got) return Promise.resolve(got);
-  let p = fxInflight.get(id);
+function loadPack(c: AudioContext, key: FxKey, face: Reality, pack: Pack): Promise<void> {
+  const name = `${key}-${face}-${pack}`;
+  let p = fxInflight.get(name);
   if (!p) {
-    const src = fxUrl(id);
-    p = fetchRaw(src)
-      .then((raw) => (raw ? c.decodeAudioData(raw.slice(0)) : null))
-      .then((decoded) => {
-        if (decoded) {
-          rawAudio.delete(src);
-          fxBufs.set(id, decoded);
-        }
-        return decoded;
-      })
-      .catch(() => null)
-      .finally(() => {
-        fxInflight.delete(id);
-      });
-    fxInflight.set(id, p);
+    const src = packUrl(key, face, pack);
+    p = (async () => {
+      const raw = await fetchRaw(src);
+      if (!raw) throw new Error(src);
+      for (const [id, cuts] of Object.entries(FX_INDEX[name])) {
+        const list = await Promise.all(cuts.map(([at, len]) => c.decodeAudioData(raw.slice(at, at + len))));
+        fxBufs.set(`${key}-${face}-${id}`, list);
+      }
+      rawAudio.delete(src);
+    })().catch((e) => {
+      fxInflight.delete(name); // 这次没取到：留给下一次
+      console.warn('[sound]', e);
+    });
+    fxInflight.set(name, p);
   }
   return p;
 }
 
 function warmFx() {
-  if (fxWarming || !ctx || levels.fx === 0) return;
-  const net = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  if (net?.saveData) return;
+  if (fxWarming || !ctx || levels.fx === 0 || isSaveData()) return;
   const c = ctx;
   fxWarming = true;
-  const run = (i: number) => {
-    if (i >= FX_IDS.length || levels.fx === 0 || ctx !== c) {
-      fxWarming = false;
-      return;
+  const run = async () => {
+    const { fx } = TRACKS[track];
+    const near = getReality();
+    const far: Reality = near === 'wake' ? 'dream' : 'wake';
+    for (const [face, pack] of [[near, 'main'], [far, 'main'], [near, 'exit'], [far, 'exit']] as [Reality, Pack][]) {
+      if (levels.fx === 0 || ctx !== c || TRACKS[track].fx !== fx) break;
+      await loadPack(c, fx, face, pack);
     }
-    void loadFx(c, FX_IDS[i]).then(() => run(i + 1));
+    fxWarming = false;
   };
   const ric = (
     window as unknown as {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
     }
   ).requestIdleCallback;
-  if (ric) ric(() => run(0), { timeout: 1200 });
-  else setTimeout(() => run(0), 600);
+  if (ric) ric(() => void run(), { timeout: 1200 });
+  else setTimeout(() => void run(), 600);
+}
+
+/* ── 离站的门：几段长声，可以从中间接起、可以循环、可以随时收掉 ── */
+export interface Voice {
+  stop: (fade?: number) => void;
+}
+/** offset：从这一段的第几秒接起（画面已经走到哪，声音就从哪接）。素材迟到时按迟了多久往后跳，始终和画面对着 */
+export function playExit(id: ExitClip, o: { offset?: number; loop?: boolean; fadeIn?: number } = {}): Voice | null {
+  if (levels.fx === 0 || !ctx || !fxGain) return null;
+  const c = ctx;
+  const out = fxGain;
+  const key = TRACKS[track].fx;
+  const face = getReality();
+  const t0 = performance.now();
+  let dead = false;
+  let src: AudioBufferSourceNode | null = null;
+  let g: GainNode | null = null;
+  const go = () => {
+    const b = fxBufs.get(`${key}-${face}-${id}`)?.[0];
+    const at = (o.offset ?? 0) + (o.loop ? 0 : (performance.now() - t0) / 1000);
+    if (dead || !b || c.state !== 'running' || at >= b.duration) return;
+    src = c.createBufferSource();
+    g = c.createGain();
+    src.buffer = b;
+    src.loop = !!o.loop;
+    const f = Math.max(o.fadeIn ?? 0, at > 0.005 ? 0.03 : 0); // 从中间接起时抹掉切口
+    g.gain.setValueAtTime(f ? 0 : 1, c.currentTime);
+    if (f) g.gain.linearRampToValueAtTime(1, c.currentTime + f);
+    src.connect(g).connect(out);
+    src.start(0, at);
+  };
+  if (fxBufs.has(`${key}-${face}-${id}`)) go();
+  else void loadPack(c, key, face, 'exit').then(go);
+  return {
+    stop(fade = 0.06) {
+      dead = true;
+      if (!src || !g) return;
+      g.gain.cancelScheduledValues(c.currentTime);
+      g.gain.setTargetAtTime(0, c.currentTime, fade / 3);
+      src.stop(c.currentTime + fade * 2);
+    },
+  };
 }
 
 export interface FxOpts {
@@ -704,19 +760,31 @@ export function playFx(id: FxId, opts: FxOpts = {}): void {
   if (throttle > 0 && tNow - (fxLastAt.get(id) ?? -Infinity) < throttle) return;
   fxLastAt.set(id, tNow);
 
-  const cached = fxBufs.get(id);
+  const c = ctx;
+  const key = TRACKS[track].fx;
+  // 换面那两条用要去的那一面的空间（触发时面还没翻过去）
+  const face: Reality = id === 'flip-dream' ? 'dream' : id === 'flip-wake' ? 'wake' : getReality();
+  const name = `${key}-${face}-${id}`;
+  const take = () => {
+    const list = fxBufs.get(name);
+    if (!list) return null;
+    let i = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && i === fxLastTake.get(id)) i = (i + 1) % list.length;
+    fxLastTake.set(id, i);
+    return list[i];
+  };
+  const cached = take();
   if (cached) {
-    fireFxBuffer(ctx, id, cached, opts);
+    fireFxBuffer(c, id, cached, opts);
     return;
   }
-  const c = ctx;
   const waitMs = opts.waitMs ?? (id === 'hover' || id === 'ring-tick' || id.startsWith('sec-') ? 0 : 240);
-  const loading = loadFx(c, id);
+  const loading = loadPack(c, key, face, 'main');
   if (waitMs <= 0) return;
-  const startAt = performance.now();
-  void loading.then((b) => {
-    if (!b || performance.now() - startAt > waitMs) return;
-    if (ctx === c && c.state === 'running' && levels.fx > 0) fireFxBuffer(c, id, b, opts);
+  void loading.then(() => {
+    if (performance.now() - tNow > waitMs) return;
+    const b = take();
+    if (b && ctx === c && c.state === 'running' && levels.fx > 0) fireFxBuffer(c, id, b, opts);
   });
 }
 
@@ -970,6 +1038,36 @@ function turnOff() {
   haltPlayback();
 }
 
+/** 换一首曲子：淡出、换素材、从新曲子的开场重来；音效的调一起换。没在放就只记下 */
+export function setTrack(id: TrackId): void {
+  if (id === track) return;
+  try {
+    localStorage.setItem(TRACK_KEY, id);
+  } catch {
+    /* 存不下就只管这一次 */
+  }
+  track = id;
+  buffers.clear();
+  inflight.clear();
+  peaks.clear();
+  storedDurs = {};
+  stopPoll();
+  stopOpen(0.4);
+  bedAtCtx = null;
+  const old = FORMS.map((f) => chain[f]?.src);
+  const t = now();
+  if (on) master?.gain.setTargetAtTime(0, t, FADE_OUT / 3);
+  setTimeout(() => {
+    if (track !== id) return;
+    FORMS.forEach((f, i) => chain[f]?.src === old[i] && stopLoop(f));
+    epoch = Date.now();
+    offAt = null;
+    persist();
+    if (on) void startPlayback();
+  }, FADE_OUT * 1000);
+  if (levels.fx > 0) warmFx();
+}
+
 /* ── 三路音量 ─────────────────────────────────────── */
 /** 浏览器没给播放许可：等页面上第一次点按 / 敲键（这些才算用户激活）再把记着的音量接上 */
 let unlockArmed = false;
@@ -1143,12 +1241,13 @@ function startPoll() {
     if (openSrc && Math.abs(mixWanted - (openForm === 'wake' ? 1 : 0)) > 0.55) {
       const at = now() + 0.5;
       const pos = openAt ? openAt.offset + (at - openAt.ctx) : arcNow();
-      if (pos < OPEN_SEAM) {
+      const { seam } = TRACKS[track];
+      if (pos < seam) {
         stopOpen(0.45);
         anchorBed(at, openDur());
       } else {
         stopOpen(0, at);
-        anchorBed(at, openDur() + mod(pos - OPEN_SEAM, loopDur()));
+        anchorBed(at, openDur() + mod(pos - seam, loopDur()));
       }
       for (const f of FORMS) stopLoop(f); // 预排的 bed 作废，按新锚点重排
       bedAtCtx = at;
@@ -1165,7 +1264,7 @@ function stopPoll() {
 /* ── 存储与外观 ───────────────────────────────────── */
 function persist() {
   if (epoch === null) return;
-  const rec: Stored = { on, epoch };
+  const rec: Stored = { on, epoch, track };
   if (offAt !== null) rec.offAt = offAt;
   if (storedDurs.open || storedDurs.loop) {
     rec.durs = { open: storedDurs.open, loop: storedDurs.loop };
@@ -1193,6 +1292,12 @@ export function initSound(): void {
   hidden = document.hidden;
   pageGain = document.body.dataset.bgm === 'reading' ? 10 ** (READING_TRIM_DB / 20) : 1;
   loadLevels();
+  try {
+    const t = localStorage.getItem(TRACK_KEY);
+    if (t && t in TRACKS) track = t as TrackId;
+  } catch {
+    /* 读不到就用默认那首 */
+  }
 
   for (const b of els) b.addEventListener('click', () => toggleLevel('bgm'));
   document.addEventListener('visibilitychange', () => {
@@ -1227,11 +1332,13 @@ export function initSound(): void {
         /* Ave 人声与交互音效整包预取进度 */
         voices: `${voiceBufs.size}/${voicePool.length}`,
         voicesWarming: voiceWarming,
-        fx: `${fxBufs.size}/${FX_IDS.length}`,
+        track,
+        fx: fxBufs.size,
         fxWarming,
         rawCached: rawAudio.size,
       }),
       playFx,
+      setTrack,
       /* 量输出端实际电平：只看调度不算数，要看到样本在流 */
       probe: async (ms = 320) => {
         if (!ctx || !master) return null;
@@ -1259,9 +1366,11 @@ export function initSound(): void {
     const raw = sessionStorage.getItem(STORE_KEY);
     if (raw) {
       const rec = JSON.parse(raw) as Stored;
-      epoch = rec.epoch;
-      offAt = rec.offAt ?? null;
-      storedDurs = { open: rec.durs?.open || undefined, loop: rec.durs?.loop || undefined };
+      if (rec.track === track) {
+        epoch = rec.epoch;
+        offAt = rec.offAt ?? null;
+        storedDurs = { open: rec.durs?.open || undefined, loop: rec.durs?.loop || undefined };
+      }
     }
   } catch {
     /* 隐私模式静默 */

@@ -1,0 +1,4 @@
+/* node bench.cjs：各段每帧耗时（ms），两种屏幕 */
+const path=require('path');const { chromium } = require(path.join(require('child_process').execSync('npm root -g').toString().trim(), '@playwright','mcp','node_modules','playwright-core'));
+(async()=>{const b=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',args:['--hide-scrollbars','--use-gl=angle','--mute-audio']});
+for(const [w,h,d] of [[1920,1080,1],[1536,864,1.25],[1440,900,2]]){const p=await b.newPage({viewport:{width:w,height:h},deviceScaleFactor:d});p.on('pageerror',e=>console.log('ERR',e+''));await p.goto('file:///'+path.join(__dirname,'index.html').replace(/\\/g,'/'));await p.waitForTimeout(600);console.log(w+'x'+h+'@'+d,JSON.stringify(await p.evaluate(()=>__bench())));await p.close()}await b.close()})()

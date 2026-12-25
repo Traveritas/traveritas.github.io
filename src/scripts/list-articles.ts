@@ -164,7 +164,7 @@ export function mountArticles(root: HTMLElement): () => void {
     const R = innerHeight * 0.62;
     const f = clamp(Math.round(target), 0, Math.max(0, N - 1));
     if (N > 0 && f !== focus && entry < 0.45) {
-      if (focus >= 0) playFx('hover', { jitter: 0.02, gain: 0.5, pan: 0 });
+      if (focus >= 0) playFx('hover', { jitter: 0.02, gain: 0.8, pan: 0 });
       focus = f;
       items.forEach((li, i) => li.classList.toggle('f', i === f));
       ticks.forEach((b, i) => b.classList.toggle('f', i === f));

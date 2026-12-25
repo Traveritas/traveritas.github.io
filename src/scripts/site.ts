@@ -28,6 +28,7 @@ import { mountArticles } from './list-articles';
 import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
 import { createHomeTitle } from './title-home';
+import { attachExit, drawExit, initExit, stepExit, warmExit } from './exit';
 import { LANG_KEY, currentLang, stripLang, swapLang, withLang, type Lang } from '../lib/i18n';
 
 type Sec = 'articles' | 'moments' | 'projects';
@@ -326,6 +327,7 @@ const homeMeshes: Partial<Record<Sec, { P: Float32Array; n: number }>> = {};
 try {
   ground = createGround(document.getElementById('g') as HTMLCanvasElement);
   homeTitle = createHomeTitle(ground);
+  attachExit(document.getElementById('g') as HTMLCanvasElement);
   homeMeshes.articles = bipyramid(6, 1, 0.72, 0.4);
   homeMeshes.moments = shard(7);
   homeMeshes.projects = cubeClean();
@@ -512,11 +514,11 @@ document.addEventListener('pointerover', (e) => {
     const k = ((hit as HTMLElement).dataset.sec || hit.querySelector<HTMLElement>('[data-x]')?.dataset.x) as Sec | undefined;
     if (k && SEC_FX[k]) playFx(SEC_FX[k], { jitter: 0.012, pan: panOf(hit) });
   } else if (hit.matches('a.gate-door')) {
-    playFx('hover', { jitter: 0.01, gain: 0.85, pan: 0 });
+    playFx('hover', { jitter: 0.01, gain: 1.2, pan: 0 });
   } else if (hit.matches('.read .back, .lost-back')) {
-    playFx('hover', { jitter: 0.014, gain: 0.72, pan: -0.25 });
+    playFx('hover', { jitter: 0.014, gain: 1.1, pan: -0.25 });
   } else {
-    playFx('hover', { jitter: 0.016, gain: 0.62, pan: panOf(hit) });
+    playFx('hover', { jitter: 0.016, pan: panOf(hit) });
   }
 });
 document.addEventListener('pointerout', (e) => {
@@ -535,9 +537,10 @@ document.addEventListener('click', (e) => {
     return;
   }
   const a = (e.target as Element).closest?.<HTMLAnchorElement>(
-    'a[target="_blank"], a[href="/rss.xml"], a[href="/en/rss.xml"], [data-ring="go"] a[href^="http"]',
+    'a[target="_blank"], a[href="/rss.xml"], a[href="/en/rss.xml"], a[href^="http"]',
   );
-  if (a && !a.hasAttribute('data-gate')) playFx('outlink', { gain: 0.9 });
+  // 走离站动画的外链到不了这里（已被 exit.ts 接管）；剩下的是订阅与带修饰键的
+  if (a && !a.hasAttribute('data-gate') && (a.origin !== location.origin || a.pathname.endsWith('.xml'))) playFx('outlink');
 });
 // 从 NEXUS 后退回来（bfcache）：不留一屏白
 addEventListener('pageshow', (e) => {
@@ -868,6 +871,9 @@ function frame(now: number) {
       }
     }
   }
+  // 离站：正文、玻璃、晶体一起退开，地面跟着那九拍变粗（scripts/exit.ts）
+  const ex = stepExit(now);
+  if (ex) st.coarse = ex.coarse;
   const shown = view.classList.contains('in') && st.boot < 0 ? 1 : 0;
   st.viewA += (shown - st.viewA) * k(shown ? 5 : 14);
 
@@ -880,7 +886,7 @@ function frame(now: number) {
   });
 
   // 玻璃
-  const glass = [];
+  const glass: { a: number; [k: string]: unknown }[] = [];
   for (const el of view.querySelectorAll<HTMLElement & { _h?: number }>('[data-glass]')) {
     const r = el.getBoundingClientRect();
     if (r.bottom < -40 || r.top > innerHeight + 40 || r.width < 1) continue;
@@ -895,7 +901,7 @@ function frame(now: number) {
   }
   // 晶体：追各自在页面里的锚点
   let hotT = [mouse[0], mouse[1], 0];
-  const crystals = [];
+  const crystals: { a: number; [k: string]: unknown }[] = [];
   const halos: Halo[] = [];
   const slashEl = route.place === 'home' ? view.querySelector<HTMLElement>('.home .slash') : null;
   let slashGeom: { ox: number; oy: number; L: number; halfL: number } | null = null;
@@ -1071,8 +1077,15 @@ function frame(now: number) {
       under = haloCv;
     }
     const doorTint = hoverDoor ? (SECS[hoverDoor as Sec]?.tint ?? null) : null;
-    const title = homeTitle?.step(now, dt, T, mouse, st.viewA, reduced, doorTint) ?? null;
-    ground.draw({ time: tq, night: st.tone, quiet: st.tone.slice(12), pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under, title });
+    const title = homeTitle?.step(now, dt, T, mouse, st.viewA * (ex?.page ?? 1), reduced, doorTint) ?? null;
+    if (ex) {
+      for (const g of glass) g.a *= ex.page;
+      for (const c of crystals) c.a *= ex.page;
+    }
+    const paint = () => ground!.draw({ q: ex?.q ?? 1, time: tq, night: st.tone, quiet: st.tone.slice(12), pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under: ex && ex.page < 0.5 ? null : under, title });
+    paint();
+    if (ex) drawExit(ground.state.dpr, st.day);
+    else if (st.boot < 0 && now - bootDoneAt > 1500 && warmExit(ground.state.dpr, st.day)) paint();
     if (!glDrawn) {
       glDrawn = true;
       requestAnimationFrame(() => resolveGl());
@@ -1089,5 +1102,6 @@ initSound();
 initToolstar();
 initAve();
 initCursor();
+initExit();
 mount();
 requestAnimationFrame(frame);

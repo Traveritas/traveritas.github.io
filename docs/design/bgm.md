@@ -7,6 +7,16 @@
 
 ---
 
+> **2026-12-25 起**：站上默认放的是「柔软钢琴」（`public/audio/piano/`，开场 26.667s + 循环 53.333s，两面同长），
+> 下面 §1–§2 写的是最初那首（现在叫 `first`，成片原样留在 `public/audio/`）。两首都登记在 `src/data/tracks.ts`：
+> 每首带自己的目录、版本号、开场与循环的边界、以及**音效用哪个调**。运行时（§3）对哪首都一样。
+> - 钢琴的源 wav 在 `design/mocks/bgm-piano/`（不进仓库），成片是 `libmp3lame -q:a 8`，两面响度差 ≤0.1 dB，解码样点数与源逐一相等。
+>   换稿后改 `tracks.ts` 里的 `version`。
+> - 加一首：两面各一条 open / loop（同长、同相位、接缝干净），在 `tracks.ts` 添一行；调不在现有两种里的话，
+>   给 `synth.py` 加一张挪音表，再在 `export-fx.py` 的 `KEYS` 里登记。
+> - 切换：`sound.ts` 的 `setTrack(id)` 已经备好（淡出 → 从新曲子的开场重来，音效一起换调，选择记在 `localStorage['xm-track']`），
+>   **界面上还没有入口**。
+
 ## 1. 资产
 
 成片在 `public/audio/`，六个文件，随站点一起发布：
@@ -189,9 +199,13 @@ Home / End 调音量，拉到 0 就是关。
   人声单走一路 `voiceGain` 直出，不吃阅读页退后量与页内演出压声。
 - 人声的 0 只管声音：Ave 照样出现、出字（她出不出现由「设置」里的 Ave 开关管）。人声从 0 拉起来时发
   `xm:ave` 的 `voice-on`（台词 voice-hello）。
-- 音效（FX）已接入 15 条立体声素材（`public/audio/fx/*.mp3`，含 4 档分级点击 `tap / back / confirm / outlink`，清单与版本号在 `src/data/fx-assets.ts`，导出脚本 `design/audio/export-fx.mjs`）。
-  走独立 `fxGain` 直出（不吃阅读页退后量），未开声时不取一个字节；拉起后串行整包预取并在从 0 启封时播放 `unlock` 应答音。
-- 接口（`sound.ts`）：`getLevel / setLevel / toggleLevel / rememberLevel / isLive / isSounding / onLevels / playFx`，
+- 音效（FX）是「薄片」一套（2026-12-25 换）：不写旋律，按「同一件东西被不同方式碰到」合成，每件事各有各的空间；昼夜两版，
+  常用的几条有 2–4 种碰法轮着挑。源在 `design/mocks/sound-r4/synth.py` 与 `design/mocks/exit-door/sounds.py`，
+  `python design/audio/export-fx.py` 出成片：`public/audio/fx/<调>-<面>-<main|exit>.bin`（一包约 300–380 KB）与清单 `src/data/fx-assets.ts`。
+  走独立 `fxGain` 直出（不吃阅读页退后量）；拉起后先解眼前这一面，再解另一面，离站那几段最后，并在从 0 启封时播放 `unlock`。
+  **轻重做在成片里**（`synth.py` 的 `LEVEL`），触发处的 `gain` 只说「这一处比平常轻 / 重」。
+- 离站（`exit.ts`）的几段长声用 `playExit`：可以从中间接起，素材迟到就按迟了多久往后跳，始终对着画面。
+- 接口（`sound.ts`）：`getLevel / setLevel / toggleLevel / rememberLevel / isLive / isSounding / onLevels / playFx / playExit / setTrack`，
   `toolstar.ts` 与 `site.ts` 直接调。
 
 **图标的三个状态**（`.ts-vch`，由 `aria-pressed` 与 `.is-live` 两个点决定）：

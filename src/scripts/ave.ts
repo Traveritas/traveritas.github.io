@@ -866,7 +866,7 @@ export function initAve(): void {
   if (!USE_FACES) flow = createAveFlow(el.querySelector('.ave-flow')!);
 
   el.querySelector('.ave-x')!.addEventListener('click', () => {
-    playFx('back', { gain: 0.78 });
+    playFx('back', { gain: 0.9 });
     pending = null;
     hide();
   });
