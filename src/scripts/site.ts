@@ -209,6 +209,7 @@ function mountList() {
 function mount() {
   // astro:page-load 首次进站也会发一次：已经装过的这页不再装
   if (mounted === document.getElementById('view')) return;
+  const from = first ? 'home' : route.place;
   route = parse();
   view = document.getElementById('view')!;
   mounted = view;
@@ -225,6 +226,7 @@ function mount() {
   else homeTitle?.unmount();
   view.classList.remove('out');
   document.getElementById('crumb')?.classList.remove('out');
+  navReset(from === 'home');
   void view.offsetWidth;
   view.classList.add('in');
   st.panT = route.pan;
@@ -271,6 +273,7 @@ document.addEventListener('astro:before-preparation', (e) => {
     view.classList.remove('out');
     view.classList.add('in');
     document.getElementById('crumb')?.classList.remove('out');
+    document.getElementById('nav')?.classList.remove('out');
   };
   nav.signal?.addEventListener('abort', rollback, { once: true });
 
@@ -280,6 +283,7 @@ document.addEventListener('astro:before-preparation', (e) => {
   view.classList.add('out');
   const crumb = document.getElementById('crumb');
   if (crumb?.childElementCount) crumb.classList.add('out');
+  if (nav.to && /^\/(en\/?)?$/.test(nav.to.pathname)) document.getElementById('nav')?.classList.add('out');
   const load = nav.loader;
   nav.loader = async () => {
     await Promise.all([load(), new Promise((r) => setTimeout(r, 280))]);
@@ -399,6 +403,34 @@ document.addEventListener('click', (e) => {
   document.dispatchEvent(new CustomEvent('crumb:top'));
   scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 });
+
+/* 右上那行字：往下滚退开，往回滚或回到开头再出来；同一个方向攒够一小段才算，免得停靠时的微动让它闪 */
+let navY = 0;
+let navRun = 0;
+function navReset(enter: boolean) {
+  navY = scrollY;
+  navRun = 0;
+  const el = document.getElementById('nav');
+  if (!el) return;
+  el.classList.toggle('enter', enter);
+  el.classList.toggle('on-glass', scrollY > 24);
+}
+addEventListener(
+  'scroll',
+  () => {
+    const el = document.getElementById('nav');
+    const d = scrollY - navY;
+    navY = scrollY;
+    if (!el || navPending) return;
+    navRun = Math.sign(d) === Math.sign(navRun) ? navRun + d : d;
+    const top = scrollY <= 24;
+    if (top) el.classList.remove('away');
+    else if (navRun > 24) el.classList.add('away');
+    else if (navRun < -24) el.classList.remove('away');
+    el.classList.toggle('on-glass', !top);
+  },
+  { passive: true },
+);
 
 /* 晶体：三处各一颗，外加 NEXUS 门上那一颗（四维晶体的切面，切的位置一直在慢慢走，形也跟着变） */
 type Crys = Sec | 'nexus';

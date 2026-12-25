@@ -9,11 +9,12 @@
    · 设置：分类一圈，点一类在再外一圈摆出它的项（与标签 / 年月一样，外圈跟着里圈最长的字往外让）。
    · 声音：三圈音量弧（环境声 / Ave / 音效），图标在每圈最下面，点它开关；拖弧、滚轮、方向键调音量。
    · 寻找：标签与年月都是检索框里的一个词（漫游空间的检索要求每个词都命中），点一下加上，再点去掉。
-   · 帧循环只在有东西在动时运转：开合、转圈、梦面里星的自转（梦面自转降到约 24fps）。
+   · 帧循环只在有东西在动时运转：开合、转圈、星的转动与换面。
    ───────────────────────────────────────────────────────────── */
 
 import { navigate } from 'astro:transitions/client';
 import { clamp, reducedMotion } from './lib';
+import { createToolStar } from './tool-star';
 import { flipFrom, onRealityChange, type Reality } from './reality';
 import { getLevel, isLive, isSounding, onLevels, playFx, rememberLevel, setLevel, toggleLevel, type Channel } from './sound';
 import { currentLang, uiOf, withLang } from '../lib/i18n';
@@ -262,7 +263,6 @@ export function initToolstar() {
   // 收窄到不可空：下面的闭包（sync 等）里也要认得出
   const root: HTMLElement = rootEl;
   const star = root.querySelector<HTMLButtonElement>('.ts-star')!;
-  const starG = root.querySelector<SVGGElement>('.ts-star-g')!;
   const orbit = root.querySelector<HTMLElement>('.ts-orbit')!;
   const tracks = root.querySelector<SVGSVGElement>('.ts-tracks')!;
   const ringEl = (n: string) => root.querySelector<HTMLElement>(`[data-ring="${n}"]`)!;
@@ -298,56 +298,17 @@ export function initToolstar() {
   let tool: Tool | null = null;
   let reality: Reality = 'wake';
 
-  /* ── 星：±x ±y ±z 六支，正等轴视角（yaw 45°、pitch 35.264°）投影 ── */
-  const ST = { auto: 0, spin: 0, spinTo: 0, wob: 0 };
-  function drawStar(dt: number, now: number) {
-    const dream = reality === 'dream' && !RM;
-    if (dream) ST.auto += dt * 12;
-    else ST.auto += (Math.round(ST.auto / 90) * 90 - ST.auto) * Math.min(1, dt * 3);
-    ST.spin += (ST.spinTo - ST.spin) * Math.min(1, RM ? 1 : dt * 7);
-    const wob = dream ? Math.sin(now / 2300) * 6 : 0;
-    const yaw = (45 + ST.auto + ST.spin) * DEG;
-    const pit = (35.264 + wob) * DEG;
-    const cy = Math.cos(yaw);
-    const sy = Math.sin(yaw);
-    const cp = Math.cos(pit);
-    const sp = Math.sin(pit);
-    const spikes: { x: number; y: number; z: number }[] = [];
-    for (const [ax, ay, az] of [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
-    ]) {
-      for (const s of [1, -1]) {
-        const x0 = ax * s;
-        const y0 = ay * s;
-        const z0 = az * s;
-        const x1 = x0 * cy + z0 * sy;
-        const z1 = -x0 * sy + z0 * cy;
-        const y2 = y0 * cp - z1 * sp;
-        const z2 = y0 * sp + z1 * cp;
-        spikes.push({ x: x1 * 16, y: -y2 * 16, z: z2 });
-      }
-    }
-    spikes.sort((a, b) => a.z - b.z);
-    let out = '';
-    for (const p of spikes) {
-      const L = Math.hypot(p.x, p.y);
-      if (L < 0.6) continue;
-      const ux = p.x / L;
-      const uy = p.y / L;
-      const w = 1.9;
-      const op = (0.38 + (0.5 * (p.z + 1)) / 2).toFixed(3);
-      out += `<path d="M${(-uy * w).toFixed(2)} ${(ux * w).toFixed(2)}L${p.x.toFixed(2)} ${p.y.toFixed(2)}L${(uy * w).toFixed(2)} ${(-ux * w).toFixed(2)}L${(-ux * 1.4).toFixed(2)} ${(-uy * 1.4).toFixed(2)}Z" fill="currentColor" fill-opacity="${op}"/>`;
-    }
-    out += '<circle class="ts-hub" r="1.7"/>';
-    starG.innerHTML = out;
-    return dream || Math.abs(ST.spinTo - ST.spin) > 0.05 || Math.abs(Math.round(ST.auto / 90) * 90 - ST.auto) > 0.05;
-  }
+  /* ── 星（画法在 tool-star.ts） ── */
+  const gem = createToolStar(root.querySelector<HTMLCanvasElement>('.ts-star-c')!);
+  star.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'touch' || RM) return;
+    gem.nudge();
+    kick();
+  });
 
   /* ── 帧循环 ── */
   let raf = 0;
-  let lastStar = performance.now();
+  let lastFrame = performance.now();
   // 歇过之后重新起跑：第一帧按一帧算。否则歇着的那段时间整个记成 dt（封顶 0.1s），
   // 一按下去星头一帧就跳过大半个 90°，看上去是抖一下而不是转过去
   let fresh = true;
@@ -362,15 +323,11 @@ export function initToolstar() {
     let busy = false;
     for (const r of Object.values(rings)) if (!r.el.hidden) busy = r.frame(RM) || busy;
     if (!volBox.hidden) busy = frameVols(RM) || busy;
-    // 星：开合 / 回正时每帧画；梦面里只是慢慢自转，降到约 24fps
-    const dream = reality === 'dream' && !RM;
-    if (Math.abs(ST.spinTo - ST.spin) > 0.05 || !dream || now - lastStar > 41) {
-      const dt = fresh ? 1 / 60 : Math.min(0.1, Math.max(0, (now - lastStar) / 1000));
-      fresh = false;
-      busy = drawStar(dt, now) || busy;
-      lastStar = now;
-    }
-    if (dream) busy = true;
+    // 星：悬停、开合、换面时才画
+    const dt = fresh ? 1 / 60 : Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
+    fresh = false;
+    lastFrame = now;
+    busy = gem.step(dt, RM) || busy;
     if (busy && !document.hidden) raf = requestAnimationFrame(loop);
   }
   document.addEventListener('visibilitychange', () => !document.hidden && kick());
@@ -818,7 +775,7 @@ export function initToolstar() {
     hoveredTool = null;
     if (!v) tool = null;
     setCaption('');
-    ST.spinTo += 90;
+    gem.flip();
     playFx(v ? 'star-open' : 'star-close');
     sync();
   }
@@ -908,6 +865,7 @@ export function initToolstar() {
   let turnT = 0;
   onRealityChange((r) => {
     reality = r;
+    gem.look(r !== 'dream');
     root.querySelector('.ts-tool[data-t="face"]')?.classList.remove('is-turning');
     if (open) refreshCaption();
     kick();
@@ -1166,6 +1124,6 @@ export function initToolstar() {
   };
 
   place();
-  drawStar(0, performance.now());
+  gem.draw();
   kick();
 }

@@ -2,7 +2,7 @@
 /* ─────────────────────────────────────────────────────────────
    工具栏 · 星与同心轨道（全站常驻，左下角；原型与对照见 design/mocks/tool-star/）
    · 一颗三轴正交六芒星（±x ±y ±z 六支，正等轴视角下投影成六芒星）只是开关：
-     醒面静止，梦面慢慢自转；开合时转 90°（立方对称，转完同形）。
+     平时停着，悬停与开合时转一下（立方对称，转完同形）；画法在 scripts/tool-star.ts。
    · 点开：工具落在绕星的内圈轨道上——先是点了就切的一件（换面），隔一道空，
      再是会往外展开的几件（声音 / 去处 / 寻找 / 本页（只在阅读页）/ 设置），外侧各带一道小刻，指向它要展开去的那一圈。
      展开的在更外的轨道上放射排开，可滚轮 / 拖动转，去处与标签那两圈首尾相接；寻找另有一圈年月。
@@ -92,7 +92,7 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; sub: string }[] = [
 
 <div class="ts" id="ts" data-reading={reading ? '' : undefined}>
   <button class="ts-star" type="button" data-nofx aria-expanded="false" aria-label={ui.toolsLabel}>
-    <svg viewBox="-20 -20 40 40" aria-hidden="true"><g class="ts-star-g"></g></svg>
+    <canvas class="ts-star-c" width="96" height="96" aria-hidden="true"></canvas>
   </button>
 
   <div class="ts-orbit" aria-hidden="false">
@@ -316,7 +316,13 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; sub: string }[] = [
     font-family: var(--font-body);
   }
 
-  /* ── 星 ── */
+  /* 夜里的盘与薄片跟着地面走近黑的蓝 */
+  :root[data-face='dream'] .ts {
+    --ts-glass: rgba(13, 18, 33, 0.78);
+    --ts-edge: rgba(190, 196, 232, 0.2);
+  }
+
+  /* ── 星：晶体直接落在地面上，不垫圆片（画法在 scripts/tool-star.ts） ── */
   .ts-star {
     position: fixed;
     left: 22px;
@@ -325,43 +331,16 @@ const VOLS: { id: 'bgm' | 'voice' | 'fx'; wake: string; sub: string }[] = [
     width: 48px;
     height: 48px;
     padding: 0;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: 50%;
-    /* 收着时垫一小片玻璃：压在任何一种夜色上都看得见 */
-    background: var(--ts-glass);
-    border-color: var(--ts-edge);
-    -webkit-backdrop-filter: blur(12px) saturate(1.08);
-    backdrop-filter: blur(12px) saturate(1.08);
-    box-shadow: 0 6px 18px -8px var(--ts-sh);
-    display: grid;
-    place-items: center;
-    color: var(--fg-soft);
+    background: none;
     cursor: pointer;
-    transition:
-      color 0.3s,
-      background-color 0.3s,
-      border-color 0.3s,
-      box-shadow 0.3s;
   }
-  /* 开着时星落在圆盘上，自己那片玻璃退掉 */
-  .ts-star[aria-expanded='true'] {
-    background-color: transparent;
-    border-color: transparent;
-    box-shadow: none;
-  }
-  .ts-star:hover,
-  .ts-star[aria-expanded='true'] {
-    color: var(--fg);
-  }
-  .ts-star svg {
-    width: 40px;
-    height: 40px;
-    overflow: visible;
-    /* 星每帧重画：点在某一支上时，按下与松开落在两个不同的节点上，click 就不成立 */
+  .ts-star-c {
+    display: block;
+    width: 48px;
+    height: 48px;
     pointer-events: none;
-  }
-  .ts-star .ts-hub {
-    fill: var(--amber);
   }
   .ts-star:focus-visible,
   .ts-item:focus-visible,
