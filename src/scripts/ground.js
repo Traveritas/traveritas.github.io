@@ -23,6 +23,7 @@ uniform vec3 uHot;    // 指针 / 悬停的晶体：x, y（格坐标）, 强度
 uniform vec2 uHot2;
 uniform vec3 uPlace;  // 三处各自的元素：断章 · 风 / 闪念 · 雨 / 造物 · 星尘（0–1）
 uniform float uGain;  // 地面整体的起伏（名录、阅读压低一点）
+uniform vec3 uQuiet;  // 夜里的留白：低亮部分压平的下沿、上沿, 强度（昼 = 0）
 out vec4 o;
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 // 给整数格用的散列：h21 在整数上是周期的（雨的各列只剩四种相位、一起涌上来又一起空掉，星也排成规则的花样）
@@ -42,6 +43,7 @@ void main(){
   // 大尺度的明暗起伏：地面上有亮的地方，也有沉下去的地方
   float big = fbm(uv * 0.32 + vec2(t * 0.006, -t * 0.004) + 3.1);
   v = clamp(v * (0.5 + 0.62 * smoothstep(0.3, 0.75, big)), 0.0, 1.0);
+  v = mix(v, smoothstep(uQuiet.x, uQuiet.y, v), uQuiet.z);
   v *= uGain;
   vec2 uv0 = (g - 0.5 * uGrid) / uGrid.y;
   // 断章 · 风：沿 14° 拉得很长、很窄的亮纹，一阵一阵地流过
@@ -128,9 +130,9 @@ uniform float uDay;
 vec3 ramp(float v){
   vec3 c = mix(uP[0], uP[1], smoothstep(0.0, 0.42, v));
   c = mix(c, uP[2], smoothstep(0.36, 0.78, v));
-  // 梦面波脊渗入极克制的暮粉微温，昼面以柔和微暖混色替代硬加，避免亮部炸白
+  // 梦面波脊渗入一点亮芯的颜色（三处各自的温度），昼面以柔和微暖混色替代硬加，避免亮部炸白
   float band = smoothstep(0.54, 0.72, v) * (1.0 - smoothstep(0.76, 0.93, v));
-  vec3 warmBand = mix(vec3(0.88, 0.74, 0.84), vec3(0.955, 0.932, 0.952), uDay);
+  vec3 warmBand = mix(uP[3] * 0.88, vec3(0.955, 0.932, 0.952), uDay);
   c = mix(c + warmBand * band * 0.11, mix(c, warmBand, band * 0.16), uDay);
   return mix(c, uP[3], smoothstep(0.80, 1.0, v));
 }
@@ -168,10 +170,10 @@ void main(){
   float lv = uLv;
   float q = floor(v * lv + bayer(cell) - 0.25) / lv;
   vec3 pix = ramp(clamp(q, 0.0, 1.0));
-  // 格与格之间留一道极淡的缝，让「格」本身可见
+  // 格与格之间留一道极淡的缝，让「格」本身可见；夜里没有光的地方不画，真正空着
   vec2 inC = fract(fc / (uCell * k));
   float gap = step(inC.x, 1.0 / (uCell * k)) + step(inC.y, 1.0 / (uCell * k));
-  pix *= 1.0 - min(gap, 1.0) * mix(0.10, 0.035, uDay);
+  pix *= 1.0 - min(gap, 1.0) * mix(0.10 * smoothstep(0.0, 0.25, q), 0.035, uDay);
 
   // 星尘：夜里是冷白的亮点，昼里底子亮，改成一点偏冷的暗
   vec3 starC = vec3(0.808, 0.886, 1.0);
@@ -235,7 +237,7 @@ void main(){
     vec3 tone = min(uWash.rgb / max(dot(uWash.rgb, Y), 0.05) * dot(col, Y), vec3(1.0));
     col = mix(col, tone, f * 0.8) + uWash.rgb * f * 0.035 * (1.0 - uDay);
   }
-  vec3 veilBg = mix(vec3(0.047, 0.051, 0.106), vec3(0.851, 0.867, 0.910), uDay);
+  vec3 veilBg = mix(vec3(0.027, 0.038, 0.075), vec3(0.851, 0.867, 0.910), uDay);
   col = mix(veilBg, col, uVeil);
   o = vec4(col, 1.0);
 }`;
@@ -817,9 +819,16 @@ export function euler(rx, ry, rz) {
 }
 
 /* 色板（sRGB 0–1）：底 · 中 · 光带 · 亮芯
-   夜：深暮靛蓝托底，波脊与亮芯仅透一丝克制的薄暮微温；
+   夜：近黑的蓝托底，紫只留在亮处；三处的亮部各有一点自己的温度（断章暖、闪念粉、造物冰蓝）；
    昼：清透浅晴雾蓝过渡至极淡薄暮柔光与晨白（去灰泥、不过曝） */
-export const NIGHT = [[0.045, 0.047, 0.10], [0.128, 0.119, 0.247], [0.326, 0.274, 0.454], [0.915, 0.822, 0.865]];
+export const NIGHTS = {
+  home: [[0.027, 0.038, 0.075], [0.065, 0.098, 0.190], [0.300, 0.290, 0.500], [0.940, 0.860, 0.870]],
+  articles: [[0.027, 0.038, 0.075], [0.062, 0.098, 0.180], [0.330, 0.310, 0.400], [0.980, 0.890, 0.780]],
+  moments: [[0.034, 0.036, 0.078], [0.085, 0.095, 0.195], [0.400, 0.270, 0.420], [0.980, 0.820, 0.860]],
+  projects: [[0.022, 0.040, 0.075], [0.050, 0.112, 0.190], [0.190, 0.340, 0.470], [0.840, 0.930, 0.980]],
+};
+/* 夜里的留白（流光场的下沿、上沿）：主页放开，名录要读字，轻一些 */
+export const QUIETS = { home: [0.24, 0.80], articles: [0.34, 0.98], moments: [0.34, 0.98], projects: [0.24, 0.80] };
 export const DAY = [[0.725, 0.752, 0.848], [0.828, 0.836, 0.900], [0.908, 0.888, 0.922], [0.974, 0.960, 0.968]];
 
 export function createGround(canvas) {
@@ -915,11 +924,11 @@ export function createGround(canvas) {
   }
 
   const pal = new Float32Array(12);
-  /* f: { time, pan:[x,y], hot:[x,y,k] (css px), mouse:[x,y], day, coarse, glass:[{x,y,w,h,r,a,fill}], crystals:[{mesh,x,y,size,rot,a,tint,glow}], wash:[r,g,b,k], washAt:[x,y,r] (css px), under?: 2D 画布（铺满视口，分辨率随意，按格取样） } */
+  /* f: { time, night: 12 个数（四档夜色）, quiet:[下沿,上沿], pan:[x,y], hot:[x,y,k] (css px), mouse:[x,y], day, coarse, glass:[{x,y,w,h,r,a,fill}], crystals:[{mesh,x,y,size,rot,a,tint,glow}], wash:[r,g,b,k], washAt:[x,y,r] (css px), under?: 2D 画布（铺满视口，分辨率随意，按格取样） } */
   function draw(f) {
     resize();
     const W = canvas.width, H = canvas.height, d = S.dpr, cp = S.cellPx;
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) pal[i * 3 + j] = NIGHT[i][j] + (DAY[i][j] - NIGHT[i][j]) * f.day;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) pal[i * 3 + j] = f.night[i * 3 + j] + (DAY[i][j] - f.night[i * 3 + j]) * f.day;
 
     // 1. 场
     gl.bindVertexArray(null);
@@ -936,6 +945,7 @@ export function createGround(canvas) {
     gl.uniform2f(P1.u.uHot2, (f.mouse[0] * d) / cp, gh - (f.mouse[1] * d) / cp);
     gl.uniform3fv(P1.u.uPlace, f.place);
     gl.uniform1f(P1.u.uGain, f.gain);
+    gl.uniform3f(P1.u.uQuiet, f.quiet[0], f.quiet[1], 1 - f.day);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // 2. 合成

@@ -7,7 +7,7 @@
    所以页与页之间不换背景——地面平移一段、变粗再一级级解析回来，晶体从旧位置飞到新位置。
    开屏：地面从一格极粗的夜色里一级级解析出来，字最后站起来。
    ───────────────────────────────────────────────────────────── */
-import { createGround, bipyramid, shard, cubeClean, tesseractSlice, euler } from './ground.js';
+import { createGround, NIGHTS, QUIETS, bipyramid, shard, cubeClean, tesseractSlice, euler } from './ground.js';
 import {
   initSound,
   isSaveData,
@@ -47,6 +47,9 @@ const SECS: Record<Sec, { tint: number[]; pan: [number, number] }> = {
 };
 const ORDER: Sec[] = ['articles', 'moments', 'projects'];
 const MESH: Record<Sec, string> = { articles: 'essays', moments: 'moments', projects: 'projects' };
+/* 这一处的夜色与留白：12 个色值 + 2 个边沿，换页时跟着 pan / gain 一起缓过去 */
+// 窄屏只看得到地面中间那一条，照桌面的边沿会全黑，放低一些让光进来
+const toneFor = (k?: Sec) => [...NIGHTS[k ?? 'home'].flat(), ...(!k && innerWidth <= 760 ? [0.12, 0.6] : QUIETS[k ?? 'home'])];
 const store = (k: string, v?: string) => {
   try {
     if (v === undefined) return localStorage.getItem(k);
@@ -137,6 +140,8 @@ const st = {
   panT: [0, 0] as [number, number],
   gain: 1,
   gainT: 1,
+  tone: toneFor(route.k),
+  toneT: toneFor(route.k),
   coarse: 1,
   boot: -1,
   veil: 0,
@@ -224,6 +229,7 @@ function mount() {
   view.classList.add('in');
   st.panT = route.pan;
   st.gainT = route.gain;
+  st.toneT = toneFor(route.k);
   releasePulse();
   aveFor(route, first);
   first = false;
@@ -250,6 +256,7 @@ document.addEventListener('astro:before-preparation', (e) => {
     navSecHint = hint.k ?? null;
     st.panT = hint.pan;
     st.gainT = hint.gain;
+    st.toneT = toneFor(hint.k);
   }
 
   const rollback = () => {
@@ -258,6 +265,7 @@ document.addEventListener('astro:before-preparation', (e) => {
     navSecHint = null;
     st.panT = route.pan;
     st.gainT = route.gain;
+    st.toneT = toneFor(route.k);
     setAudioBackgroundYield(false);
     releasePulse();
     view.classList.remove('out');
@@ -754,6 +762,7 @@ function frame(now: number) {
   st.pan[0] += (st.panT[0] + scrollPanX + extraX - st.pan[0]) * k(2.2);
   st.pan[1] += (st.panT[1] + scrollPanY + extraY - st.pan[1]) * k(2.2);
   st.gain += (st.gainT - st.gain) * k(2);
+  for (let i = 0; i < st.tone.length; i++) st.tone[i] += (st.toneT[i] - st.tone[i]) * k(2);
 
   // 加载 / 换页：格随真实加载进度一拍拍收细，全部就绪后落到 1 再放行页面
   st.coarse = 1;
@@ -1031,7 +1040,7 @@ function frame(now: number) {
     }
     const doorTint = hoverDoor ? (SECS[hoverDoor as Sec]?.tint ?? null) : null;
     const title = homeTitle?.step(now, dt, T, mouse, st.viewA, reduced, doorTint) ?? null;
-    ground.draw({ time: tq, pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under, title });
+    ground.draw({ time: tq, night: st.tone, quiet: st.tone.slice(12), pan: st.pan, hot: st.hot, mouse, day: st.day, coarse: st.coarse, veil: st.veil, place: st.place, gain: st.gain, glass, crystals, wash, washAt, under, title });
     if (!glDrawn) {
       glDrawn = true;
       requestAnimationFrame(() => resolveGl());
