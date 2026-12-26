@@ -47,7 +47,13 @@ let clean = false; // 手里那张地面是正文退完以后的，可以一直�
 let covered = false; // 这一帧地面没有重画
 let canvas: HTMLCanvasElement | null = null;
 let failed = false;
-let warm = 0;
+let warmDone = false;
+const warmedFx = [false, false, false];
+let warmedFont = false;
+let warmedNx = false;
+let warmProgress: ((p: number) => void) | null = null;
+let warmResolve: (() => void) | null = null;
+let warmPromise: Promise<void> | null = null;
 
 let mode: Mode = 'idle';
 let t = 0; // 门走到第几秒
@@ -317,15 +323,42 @@ export function exitCovers(): boolean {
   painted = size;
   return covered;
 }
+function settleWarm() {
+  warmDone = true;
+  warmProgress?.(1);
+  if (warmResolve) {
+    const r = warmResolve;
+    warmResolve = null;
+    r();
+  }
+}
+
+/** 开屏加载期间发起离站与 NEXUS 着色器的后台并行编译，由每帧 warmExit 非阻塞推进直至预热完成 */
+export function prepareExit(onProgress?: (p: number) => void): Promise<void> {
+  if (onProgress) warmProgress = onProgress;
+  if (warmDone) {
+    onProgress?.(1);
+    return Promise.resolve();
+  }
+  if (!ready()) {
+    settleWarm();
+    return Promise.resolve();
+  }
+  warmPromise ??= new Promise<void>((res) => {
+    warmResolve = res;
+  });
+  return warmPromise;
+}
+
 /** 紧跟在 ground.draw() 之后：离站时把效果画上去 */
 export function drawExit(dpr: number, day: number, time: number, pan: number[]): void {
   if (mode === 'idle' || !ready()) return;
   const x = clamp((t - HOLD) / (END - HOLD));
   if (m === NEXUS) {
     const still = mqReduce.matches;
-    return nx!({ dpr, e: clamp(kick(Math.min(t / BEAT, 6.999)) / 7), x: still ? 0 : x, h: still ? 2 : h, time, pan, day, k: fade, copy: !covered });
+    return nx!.draw({ dpr, e: clamp(kick(Math.min(t / BEAT, 6.999)) / 7), x: still ? 0 : x, h: still ? 2 : h, time, pan, day, k: fade, copy: !covered });
   }
-  fx!({
+  fx!.draw({
     dpr,
     e: clamp(kick(Math.min(t / BEAT, 6.999)) / 7),
     x: x <= 0 ? 0 : clamp(0.35 * Math.min(1, (t - HOLD) / BEAT / 2) + 0.65 * x),
@@ -336,17 +369,49 @@ export function drawExit(dpr: number, day: number, time: number, pan: number[]):
     k: fade,
   });
 }
-/** 进站后闲下来时各画一遍（随即被地面盖掉），第一次点才不卡。返回 true 表示这一帧画过、地面要重画 */
+/** 逐帧非阻塞轮询后台编译并各预热一遍（随即被地面盖掉），第一次点才不卡。返回 true 表示这一帧画过、地面要重画 */
 export function warmExit(dpr: number, day: number, time: number, pan: number[]): boolean {
-  if (warm > 4 || mode !== 'idle' || !ready()) return false;
-  if (warm > 2) {
-    // 圆环里那几个字用的是系统里的后备字体，先找好，免得停住那一刻才去找
-    if (warm === 3) document.createElement('canvas').getContext('2d')?.fillText('ℕ𝔼𝕏𝕌𝕊', 0, 9);
-    nx!({ dpr, e: warm++ === 3 ? 0.5 : 1, x: 0, h: 0, time, pan, day, k: 1 });
-    return true;
+  if (warmDone || mode !== 'idle' || !ready()) return false;
+  try {
+    const compiled = fx!.poll() + nx!.poll();
+    const report = () => {
+      const doneSteps =
+        (warmedFx[0] ? 1 : 0) +
+        (warmedFx[1] ? 1 : 0) +
+        (warmedFx[2] ? 1 : 0) +
+        (warmedFont ? 1 : 0) +
+        (warmedNx ? 1 : 0);
+      warmProgress?.((compiled / 5) * 0.7 + (doneSteps / 5) * 0.3);
+    };
+    for (let i = 0; i < 3; i++) {
+      if (!warmedFx[i] && fx!.isReady(i)) {
+        fx!.draw({ dpr, e: 0.5, x: 0, h: 0, day, o: [0, 0], m: i, k: 1 });
+        warmedFx[i] = true;
+        report();
+        return true;
+      }
+    }
+    if (!warmedFont) {
+      // 圆环里那几个字用的是系统里的后备字体，先找好，免得停住那一刻才去找
+      document.createElement('canvas').getContext('2d')?.fillText('ℕ𝔼𝕏𝕌𝕊', 0, 9);
+      warmedFont = true;
+      report();
+      return false;
+    }
+    if (!warmedNx && nx!.isReady()) {
+      nx!.draw({ dpr, e: 0.5, x: 0, h: 0, time, pan, day, k: 1 });
+      warmedNx = true;
+      settleWarm();
+      return true;
+    }
+    report();
+    return false;
+  } catch (e) {
+    failed = true;
+    settleWarm();
+    console.warn('[exit]', e);
+    return false;
   }
-  fx!({ dpr, e: 0.5, x: 0, h: 0, day, o: [0, 0], m: warm++, k: 1 });
-  return true;
 }
 
 export function initExit(): void {

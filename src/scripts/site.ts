@@ -20,7 +20,7 @@ import {
 } from './sound';
 import { AVE_VOICE } from '../data/ave-voice';
 import { initToolstar, toolstarPage } from './toolstar';
-import { initAve, aveEnterRoute, aveRouteEnd } from './ave';
+import { initAve, aveEnterRoute, aveRouteEnd, warmAveStar } from './ave';
 import { initCursor } from './cursor';
 import { motionReduce } from './lib';
 import { setFace, setMix, setFlipper, reapply } from './reality';
@@ -30,7 +30,7 @@ import { mountMoments } from './list-moments';
 import { mountProjects } from './list-projects';
 import { createHomeTitle } from './title-home';
 import { copyDeck, initDeck, stepDeck } from './deck';
-import { attachExit, drawExit, exitCovers, initExit, openGate, stepExit, warmExit } from './exit';
+import { attachExit, drawExit, exitCovers, initExit, openGate, prepareExit, stepExit, warmExit } from './exit';
 import { LANG_KEY, currentLang, stripLang, swapLang, withLang, type Lang } from '../lib/i18n';
 
 type Sec = 'articles' | 'moments' | 'projects';
@@ -695,6 +695,21 @@ function waitForReady(onProgress: (p: number) => void): Promise<void> {
 
   add(withAudio ? 0.12 : 0.2, glFirstFrame);
 
+  // 首帧出画后在后台并行编译 Ave 晶体星与离站/NEXUS 着色器，进度并入开屏门控，进站后不再卡顿
+  const starWarm = glFirstFrame.then(() => warmAveStar());
+  add(withAudio ? 0.05 : 0.08, starWarm);
+
+  let setExitProg: ((v: number) => void) | null = null;
+  let initialExitProg = 0;
+  const exitWarm = glFirstFrame.then(() =>
+    prepareExit((v) => {
+      initialExitProg = v;
+      setExitProg?.(v);
+    }),
+  );
+  setExitProg = add(withAudio ? 0.14 : 0.2, exitWarm);
+  if (initialExitProg > 0) setExitProg(initialExitProg);
+
   const fontSheet = document.querySelector<HTMLLinkElement>('link[href*="noto-serif-sc/font.css"]');
   const sheetReady =
     !fontSheet || fontSheet.sheet
@@ -749,14 +764,6 @@ function waitForReady(onProgress: (p: number) => void): Promise<void> {
   const timeout = new Promise<void>((res) => setTimeout(res, BOOT_MAX_WAIT_MS));
   return Promise.race([Promise.all(tasks.map((t) => t.p)).then(() => {}), timeout]);
 }
-
-waitForReady((p) => {
-  bootProg = p;
-}).then(() => {
-  bootProg = 1;
-  bootReady = true;
-  if (!ground) finishBoot(performance.now());
-});
 
 let last = t0;
 function frame(now: number) {
@@ -1072,7 +1079,7 @@ function frame(now: number) {
     if (!ex || dk || !exitCovers()) paint();
     if (dk) copyDeck(document.getElementById('g') as HTMLCanvasElement);
     if (ex) drawExit(ground.state.dpr, st.day, tq, st.pan);
-    else if (st.boot < 0 && now - bootDoneAt > 1500 && warmExit(ground.state.dpr, st.day, tq, st.pan)) paint();
+    else if (glDrawn && (st.boot > 0 || now - bootDoneAt > 4000) && warmExit(ground.state.dpr, st.day, tq, st.pan)) paint();
     if (!glDrawn) {
       glDrawn = true;
       requestAnimationFrame(() => resolveGl());
@@ -1092,4 +1099,11 @@ initAve();
 initCursor();
 initExit();
 mount();
+waitForReady((p) => {
+  bootProg = p;
+}).then(() => {
+  bootProg = 1;
+  bootReady = true;
+  if (!ground) finishBoot(performance.now());
+});
 requestAnimationFrame(frame);

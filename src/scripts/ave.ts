@@ -365,6 +365,13 @@ function ensureStar(): AveStar | null {
   return star;
 }
 
+/** 开屏加载期间提前启动晶体星的 WebGL2 上下文与并行着色器编译，避免进站后再初始化造成抖动 */
+export function warmAveStar(): Promise<void> {
+  if (isOff() || !root) return Promise.resolve();
+  const s = ensureStar();
+  return s ? s.whenReady() : Promise.resolve();
+}
+
 function show(line: AveLine, idle = false, at?: Element | null) {
   if (isOff()) return;
   if (current) {
@@ -879,14 +886,6 @@ export function initAve(): void {
     if (current && revealDone) hold(HOLD_AFTER_HOVER);
   });
   card.addEventListener('focusin', () => clearTimeout(holdT));
-
-  // 开屏与首屏进场基本落定后（但早于最早的 1.5s 进页台词），提前初始化星的 WebGL2 上下文与并行着色器编译，
-  // 避免首次弹出对话框时同步编译或重建画布缓冲造成卡顿
-  afterBoot(() => {
-    setTimeout(() => {
-      if (!isOff() && !star) ensureStar();
-    }, 750);
-  });
 
   // 进页：随笔 / 项目自己那一整页只说它自带的那句，没写就不说；其余页按路径挑最具体的那一句
   const enter = (page && fresh(page) ? [page] : []).concat(entry !== undefined ? [] : AVE_LINES.filter((l) => l.when.on === 'enter' && pathHits(l.when.path) && visitorOk(l) && fresh(l)).sort(

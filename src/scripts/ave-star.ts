@@ -302,6 +302,8 @@ export interface AveStar {
   leave(sec: number, done?: () => void): void;
   /** 深底 / 梦面（下一次渲染起生效） */
   look(dark: boolean, dream: boolean): void;
+  /** 着色器编译与环境贴图预热完成（或失败/上下文丢失）时 resolve */
+  whenReady(): Promise<void>;
 }
 
 /** mask：压在星上面的那块框——星落在它矩形里的部分画成线框（随它的不透明度过渡） */
@@ -403,6 +405,16 @@ export function createAveStar(canvas: HTMLCanvasElement, reduced: () => boolean,
   let failed = false;
   let pendingDraw = false;
   let lost = false;
+  let resolveReady: (() => void) | null = null;
+  const readyPromise = new Promise<void>((res) => {
+    resolveReady = res;
+  });
+  const settleReady = () => {
+    if (!resolveReady) return;
+    const r = resolveReady;
+    resolveReady = null;
+    r();
+  };
 
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
@@ -416,6 +428,7 @@ export function createAveStar(canvas: HTMLCanvasElement, reduced: () => boolean,
       cancelAnimationFrame(readyRaf);
       readyRaf = 0;
     }
+    settleReady();
   });
 
   function isCompiled() {
@@ -508,6 +521,7 @@ export function createAveStar(canvas: HTMLCanvasElement, reduced: () => boolean,
       }
     } catch (e) {
       failed = true;
+      settleReady();
       console.warn('[ave-star]', e);
       return false;
     }
@@ -545,12 +559,16 @@ export function createAveStar(canvas: HTMLCanvasElement, reduced: () => boolean,
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     }
     ready = true;
+    settleReady();
     return true;
   }
 
   function pollReady() {
     readyRaf = 0;
-    if (ready || failed || lost || !gl) return;
+    if (ready || failed || lost || !gl) {
+      settleReady();
+      return;
+    }
     if (!isCompiled()) {
       readyRaf = requestAnimationFrame(pollReady);
       return;
@@ -661,6 +679,9 @@ export function createAveStar(canvas: HTMLCanvasElement, reduced: () => boolean,
       if (!ready) return;
       if (dreamVal !== bakedDream) bakeEnv(dreamVal);
       if (scale > 0.002 && !anim) draw();
+    },
+    whenReady() {
+      return readyPromise;
     },
   };
 }

@@ -122,24 +122,76 @@ void main(){ vec2 f = vec2(gl_FragCoord.x, uR.y - gl_FragCoord.y);
   vec3 c = uM == 0 ? eclipse(f) : uM == 1 ? slit(f) : layers(f); o = vec4(mix(G(f), c, uK), 1.); }`;
 
 /* 就在地面那张画布上接着画：先把刚画好的地面拷进纹理（同一个上下文，不出显存），再整屏画效果。
-   必须紧跟在 ground.draw() 之后调用 */
+   必须紧跟在 ground.draw() 之后调用。
+   支持 KHR_parallel_shader_compile 后台并行编译：初始化时不阻塞主线程，由 poll() 非阻塞轮询落定，
+   若在后台编译完成前就触发离站，draw() 自动兜底同步完成链接。 */
 export function createExit(cv) {
   const gl = cv.getContext('webgl2'); // 已由 createGround 建好，这里拿到的是同一个
-  const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-  const vs = sh(gl.VERTEX_SHADER, VS);
-  const P = [0, 1, 2].map((m) => { // 每种效果各编一份，不在每个像素上分支
-    const p = gl.createProgram(); gl.attachShader(p, vs); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS.replace('uniform int uM;', `const int uM = ${m};`))); gl.bindAttribLocation(p, 0, 'aP'); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    return { p, u: Object.fromEntries(['uG', 'uR', 'uD', 'uE', 'uX', 'uH', 'uDay', 'uO', 'uK'].map((n) => [n, gl.getUniformLocation(p, n)])) }; });
+  if (!gl) throw new Error('webgl2');
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const makeSh = (t, s) => {
+    const x = gl.createShader(t);
+    gl.shaderSource(x, s);
+    gl.compileShader(x);
+    return x;
+  };
+  let vs = makeSh(gl.VERTEX_SHADER, VS);
+  const items = [0, 1, 2].map((m) => { // 每种效果各编一份，不在每个像素上分支
+    const fs = makeSh(gl.FRAGMENT_SHADER, FS.replace('uniform int uM;', `const int uM = ${m};`));
+    const p = gl.createProgram();
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
+    gl.bindAttribLocation(p, 0, 'aP');
+    gl.linkProgram(p);
+    return { p, fs, ready: false, u: null };
+  });
+  const UNIS = ['uG', 'uR', 'uD', 'uE', 'uX', 'uH', 'uDay', 'uO', 'uK'];
+  const finalizeItem = (it) => {
+    if (it.ready) return;
+    if (!gl.getProgramParameter(it.p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(it.p) || gl.getShaderInfoLog(it.fs) || (vs && gl.getShaderInfoLog(vs)) || 'exit link');
+    }
+    if (it.fs) { gl.deleteShader(it.fs); it.fs = null; }
+    it.u = Object.fromEntries(UNIS.map((n) => [n, gl.getUniformLocation(it.p, n)]));
+    it.ready = true;
+    if (vs && items.every((x) => x.ready)) { gl.deleteShader(vs); vs = null; }
+  };
   const buf = gl.createBuffer(), tex = gl.createTexture(); let W = 0, H = 0;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  return (s) => {
-    const { p, u } = P[s.m]; gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-    if (W !== cv.width || H !== cv.height) { W = cv.width; H = cv.height; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, W, H, 0, gl.RGB, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
-    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
-    gl.viewport(0, 0, W, H); gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.uniform1i(u.uG, 0); gl.uniform2f(u.uR, W, H); gl.uniform1f(u.uD, s.dpr); gl.uniform1f(u.uE, s.e); gl.uniform1f(u.uX, s.x); gl.uniform1f(u.uH, s.h); gl.uniform1f(u.uDay, s.day); gl.uniform2f(u.uO, s.o[0] * s.dpr, s.o[1] * s.dpr); gl.uniform1f(u.uK, s.k ?? 1);
-    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindTexture(gl.TEXTURE_2D, null);
+  return {
+    /** 非阻塞轮询：返回已完成链接的程序数（0–3）；无并行扩展时每帧最多落定一个，避免单帧扎堆 */
+    poll() {
+      let done = 0;
+      let stepped = false;
+      for (const it of items) {
+        if (it.ready) { done++; continue; }
+        if (parallel) {
+          if (gl.getProgramParameter(it.p, parallel.COMPLETION_STATUS_KHR)) {
+            finalizeItem(it);
+            done++;
+          }
+        } else if (!stepped) {
+          finalizeItem(it);
+          stepped = true;
+          done++;
+        }
+      }
+      return done;
+    },
+    isReady(m) {
+      return !!items[m]?.ready;
+    },
+    draw(s) {
+      const it = items[s.m];
+      if (!it.ready) finalizeItem(it);
+      const { p, u } = it;
+      gl.bindVertexArray(null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+      if (W !== cv.width || H !== cv.height) { W = cv.width; H = cv.height; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, W, H, 0, gl.RGB, gl.UNSIGNED_BYTE, null); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, W, H);
+      gl.viewport(0, 0, W, H); gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform1i(u.uG, 0); gl.uniform2f(u.uR, W, H); gl.uniform1f(u.uD, s.dpr); gl.uniform1f(u.uE, s.e); gl.uniform1f(u.uX, s.x); gl.uniform1f(u.uH, s.h); gl.uniform1f(u.uDay, s.day); gl.uniform2f(u.uO, s.o[0] * s.dpr, s.o[1] * s.dpr); gl.uniform1f(u.uK, s.k ?? 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindTexture(gl.TEXTURE_2D, null);
+    },
   };
 }
